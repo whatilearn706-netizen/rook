@@ -8,7 +8,7 @@ export const KNOWN_TAGS = new Set([
   'page', 'col', 'row', 'grid', 'layer', 'box', 'section', 'nav', 'footer',
   'form', 'divider', 'spacer', 'heading', 'text', 'span', 'image', 'video',
   'button', 'link', 'input', 'textarea', 'draw', 'canvas',
-  'path', 'circle', 'rect', 'line',
+  'path', 'circle', 'rect', 'line', 'head', 'script',
 ]);
 
 const BUILTIN_GLOBALS = new Set([

@@ -12,6 +12,7 @@ Put sections in `sections/hero.rk` etc., import in `index.rk`: `import "./sectio
 ## Elements
 - Layout: `page col row grid layer box section nav footer form divider spacer`
 - Content: `heading text span image video button link input textarea draw(path circle rect line) canvas`
+- Escape doors: `head "<meta/link/script>"` | `script "raw js"` | `css("prop: val")`
 
 ## Props
 - Space: `pad pad_top pad_right pad_bottom pad_left margin margin_top margin_right margin_bottom margin_left gap`

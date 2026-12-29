@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tokenize, RookSyntaxError } from '../src/lexer.mjs';
 import { parseSource } from '../src/parser.mjs';
+import { checkSource } from '../src/checker.mjs';
 import { emitAst } from '../src/emit.mjs';
 
 test('Stage 6: supports optional #hex/alpha shortcut while keeping full rgba()', () => {
@@ -38,4 +39,24 @@ page "Poster" bg(#000) color(#fff) {
   assert.ok(out.html.includes('family=Playfair+Display'));
   assert.ok(out.singleHtml.includes('fonts.googleapis.com/css2?family=Krona+One'));
   assert.ok(!out.html.includes('family=Georgia'));
+});
+
+test('Stage 6: universal head and script escape doors emit cleanly with 0 warnings', () => {
+  const src = `
+head '<meta name="description" content="Rook universal test">'
+page "Universal" {
+  heading "Hello"
+  script "console.log('rook-ready')"
+}
+`;
+  const check = checkSource(src, 'universal.rk');
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.warnings, []);
+
+  const out = emitAst(parseSource(src, 'universal.rk'));
+  assert.ok(out.html.includes('<meta name="description" content="Rook universal test">'));
+  assert.ok(out.singleHtml.includes('<meta name="description" content="Rook universal test">'));
+  assert.ok(!out.html.includes('<body>\n  <meta'));
+  assert.ok(out.js.includes("console.log('rook-ready')"));
+  assert.ok(out.singleHtml.includes("console.log('rook-ready')"));
 });

@@ -120,6 +120,8 @@ function emitInternal(ast, components, styles) {
   const jsBindings = [];
   const jsEvents = [];
   const jsClassBindings = [];
+  const jsExtras = [];
+  const headExtras = [];
   const scopeVals = new Map();
   const fontLinks = buildFontLinks(collectGoogleFonts(ast, styles));
 
@@ -204,6 +206,15 @@ function emitInternal(ast, components, styles) {
         if (val !== undefined) inner.set(p.name, val);
       });
       return renderStmts(comp.body, inner, indent);
+    }
+
+    if (node.tag === 'head' && node.text?.value) {
+      headExtras.push(node.text.value);
+      return '';
+    }
+    if (node.tag === 'script' && node.text?.value) {
+      jsExtras.push(node.text.value);
+      return '';
     }
 
     if (node.tag === 'page' && node.text?.kind === 'String') {
@@ -296,12 +307,14 @@ function emitInternal(ast, components, styles) {
   jsLines.push(`}`);
   jsLines.push(...jsEvents);
   jsLines.push(`__rkRender();`);
+  jsLines.push(...jsExtras);
   const js = `${jsLines.join('\n')}\n`;
 
+  const extraHead = headExtras.length > 0 ? `\n${headExtras.map((h) => `  ${h}`).join('\n')}` : '';
   const fontHead = fontLinks ? `\n${fontLinks}` : '';
-  const html = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}\n  <link rel="stylesheet" href="./style.css">\n</head>\n<body>\n${bodyHtml}\n  <script src="./app.js"></script>\n</body>\n</html>\n`;
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}${extraHead}\n  <link rel="stylesheet" href="./style.css">\n</head>\n<body>\n${bodyHtml}\n  <script src="./app.js"></script>\n</body>\n</html>\n`;
 
-  const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
+  const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}${extraHead}\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
 
   return { html, css, js, singleHtml };
 }
