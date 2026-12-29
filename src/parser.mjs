@@ -231,7 +231,7 @@ function parseNode(ctx) {
     if (pTok.type !== 'IDENT' || pTok.line !== tagTok.line) break;
     ctx.next();
 
-    if (EVENT_NAMES.has(pTok.value) || (pTok.value.startsWith('on_') && ctx.isOp('{'))) {
+    if (EVENT_NAMES.has(pTok.value) || ((pTok.value.startsWith('on_') || /^on[A-Z]/.test(pTok.value)) && ctx.isOp('{'))) {
       const body = parseBlock(ctx, 'code');
       node.events.push({ name: pTok.value, body, line: pTok.line, col: pTok.col });
       continue;
