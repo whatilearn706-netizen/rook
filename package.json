@@ -1,0 +1,11 @@
+{
+  "name": "rook-lang",
+  "version": "0.1.0",
+  "description": "Tiny, zero-dependency, low-token universal language for websites & full-stack web apps.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": ["rook", "web", "compiler", "css", "html", "dsl"],
+  "license": "MIT"
+}
