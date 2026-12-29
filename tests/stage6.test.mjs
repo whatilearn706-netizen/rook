@@ -1,0 +1,41 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { tokenize, RookSyntaxError } from '../src/lexer.mjs';
+import { parseSource } from '../src/parser.mjs';
+import { emitAst } from '../src/emit.mjs';
+
+test('Stage 6: supports optional #hex/alpha shortcut while keeping full rgba()', () => {
+  const toks = tokenize('box bg(#fff/10) color(#09090b/50) border("1px solid rgba(255,255,255,0.2)")', 'alpha.rk');
+  const colors = toks.filter((t) => t.type === 'COLOR').map((t) => t.value);
+  assert.deepEqual(colors, ['rgba(255, 255, 255, 0.1)', 'rgba(9, 9, 11, 0.5)']);
+  assert.throws(
+    () => tokenize('box bg(#fff/150)', 'bad.rk'),
+    (err) => err instanceof RookSyntaxError && err.message.includes('Invalid color alpha')
+  );
+});
+
+test('Stage 6: emits gradient, glow, glass, mask, multiline <br>, and auto Google Fonts', () => {
+  const src = `
+page "Poster" bg(#000) color(#fff) {
+  box glow(#1d75ff/70 14% 72% 65%)
+  box gradient(90deg #1d75ff #000)
+  box glass(14px #fff/8)
+  box mask("linear-gradient(180deg, #000, transparent)")
+  heading "How We" font("Krona One")
+  text "Breakpoint\\nDiagnosis" font("Playfair Display, Georgia, serif")
+}
+`;
+  const out = emitAst(parseSource(src, 'poster.rk'));
+
+  assert.ok(out.css.includes('radial-gradient(circle at 14% 72%, rgba(29, 117, 255, 0.7) 0%, transparent 65%);'));
+  assert.ok(out.css.includes('linear-gradient(90deg, #1d75ff, #000);'));
+  assert.ok(out.css.includes('backdrop-filter: blur(14px);'));
+  assert.ok(out.css.includes('background: rgba(255, 255, 255, 0.08);'));
+  assert.ok(out.css.includes('mask-image: linear-gradient(180deg, #000, transparent);'));
+  assert.ok(out.html.includes('Breakpoint<br>Diagnosis'));
+
+  assert.ok(out.html.includes('fonts.googleapis.com/css2?family=Krona+One'));
+  assert.ok(out.html.includes('family=Playfair+Display'));
+  assert.ok(out.singleHtml.includes('fonts.googleapis.com/css2?family=Krona+One'));
+  assert.ok(!out.html.includes('family=Georgia'));
+});

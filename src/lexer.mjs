@@ -21,6 +21,16 @@ const CSS_UNITS = new Set([
 const TWO_CHAR_OPS = new Set(['+=', '-=', '==', '!=', '<=', '>=', '&&', '||']);
 const SINGLE_OPS = new Set(['{', '}', '(', ')', '[', ']', ',', '.', ':', '?', '+', '-', '*', '/', '%', '=', '!', '<', '>']);
 
+function hexToRgba(hex, alphaPct) {
+  let clean = hex.slice(1);
+  if (clean.length === 3) clean = clean.split('').map((c) => c + c).join('');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const a = Number((alphaPct / 100).toFixed(3));
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
 /**
  * Convert `.rk` source text into an array of tokens ending with `{ type: 'EOF' }`.
  */
@@ -106,7 +116,7 @@ export function tokenize(source, file = 'index.rk') {
       continue;
     }
 
-    // 4. Unquoted hex color literals `#fff`, `#09090b`, `#3b82f680`
+    // 4. Unquoted hex color literals `#fff`, `#09090b`, `#3b82f680`, and `#fff/10`
     if (ch === '#') {
       let raw = '#';
       advance();
@@ -117,7 +127,18 @@ export function tokenize(source, file = 'index.rk') {
       if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(raw)) {
         throw new RookSyntaxError(`Invalid hex color '${raw}'`, startLine, startCol, 'Use #rgb, #rrggbb, or #rrggbbaa');
       }
-      tokens.push({ type: 'COLOR', value: raw, line: startLine, col: startCol });
+      if (src[i] === '/' && /[0-9]/.test(src[i + 1] || '')) {
+        advance(); // skip '/'
+        let alphaStr = '';
+        while (i < src.length && /[0-9]/.test(src[i])) { alphaStr += src[i]; advance(); }
+        const alphaPct = Number(alphaStr);
+        if (alphaPct > 100 || raw.length === 5 || raw.length === 9) {
+          throw new RookSyntaxError(`Invalid color alpha '${raw}/${alphaStr}'`, startLine, startCol, 'Use #rgb/0..100 or #rrggbb/0..100');
+        }
+        tokens.push({ type: 'COLOR', value: hexToRgba(raw, alphaPct), raw: `${raw}/${alphaStr}`, line: startLine, col: startCol });
+      } else {
+        tokens.push({ type: 'COLOR', value: raw, line: startLine, col: startCol });
+      }
       continue;
     }
 

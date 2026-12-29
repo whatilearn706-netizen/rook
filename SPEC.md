@@ -2,9 +2,9 @@
 
 **Scope:** Built strictly for **Websites & Full-Stack Web Apps**. For 3D games, native mobile, Python/ML, or C++, stop and use the native tool instead.
 **Rule:** `tag ["text"] prop(val) event { ... } { children }`
-- Colors: `bg(#09090b)` `color(#f5f5f7)` (no quotes)
+- Colors: `bg(#09090b)` `bg(#fff/10)` (or full `rgba(...)`)
 - Sizes: `pad(24)` `pad(12px 24px)` `w(100%)` `h(100vh)` (no quotes; bare numbers = `px`)
-- Interpolation: `"Clicks: {count}"` | Lists: `[...]` | Objects: `{ k: v }` | Comment: `//`
+- Text: `"Line 1\nLine 2"` (`<br>`) | Interpolation: `"Clicks: {count}"` | Lists: `[...]` | Objects: `{ k: v }`
 
 ## Modular Files
 Put sections in `sections/hero.rk` etc., import in `index.rk`: `import "./sections/hero.rk"`
@@ -17,8 +17,8 @@ Put sections in `sections/hero.rk` etc., import in `index.rk`: `import "./sectio
 - Space: `pad pad_top pad_right pad_bottom pad_left margin margin_top margin_right margin_bottom margin_left gap`
 - Box: `w h min_w max_w min_h max_h aspect cols rows span align justify wrap grow shrink`
 - Pos: `pos(rel|abs|fixed|sticky) top right bottom left inset z overflow`
-- Look: `bg bg_image color border border_top/right/bottom/left radius shadow opacity blur backdrop blend clip fit cursor`
-- Type: `font heading_font size weight leading tracking align_text upper italic no_wrap`
+- Look: `bg bg_image gradient glow glass color border border_top/right/bottom/left radius shadow opacity blur backdrop blend mask clip fit cursor`
+- Type: `font heading_font size weight leading tracking align_text upper italic no_wrap` (Google Fonts auto-load)
 - Fallback: any CSS property works via `snake_case(val)` or `css("prop: val")`
 
 ## Reuse, Logic & Motion

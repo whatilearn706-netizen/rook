@@ -61,6 +61,7 @@ const PROP_MAP = {
   opacity: 'opacity',
   blend: 'mix-blend-mode',
   clip: 'clip-path',
+  mask: 'mask-image',
   fit: 'object-fit',
   cursor: 'cursor',
   font: 'font-family',
@@ -137,6 +138,11 @@ export function propsToDecls(props) {
       else if (p.name === 'wrap') decls.push('flex-wrap: wrap;');
       else if (p.name === 'grow') decls.push('flex-grow: 1;');
       else if (p.name === 'shrink') decls.push('flex-shrink: 1;');
+      else if (p.name === 'glass') {
+        decls.push('background: rgba(255, 255, 255, 0.08);');
+        decls.push('backdrop-filter: blur(12px);');
+        decls.push('border: 1px solid rgba(255, 255, 255, 0.18);');
+      }
       continue;
     }
 
@@ -172,6 +178,27 @@ export function propsToDecls(props) {
       decls.push(`transform: rotate(${vals[0]});`);
     } else if (p.name === 'scale') {
       decls.push(`transform: scale(${vals[0]});`);
+    } else if (p.name === 'glass') {
+      const blurAmt = vals[0] || '12px';
+      const tint = vals[1] || 'rgba(255, 255, 255, 0.08)';
+      decls.push(`background: ${tint};`);
+      decls.push(`backdrop-filter: blur(${blurAmt});`);
+      decls.push('border: 1px solid rgba(255, 255, 255, 0.18);');
+    } else if (p.name === 'glow') {
+      const color = vals[0];
+      const posX = vals[1] || '50%';
+      const posY = vals[2] || '50%';
+      const size = vals[3] || '70%';
+      decls.push(`background: radial-gradient(circle at ${posX} ${posY}, ${color} 0%, transparent ${size});`);
+    } else if (p.name === 'gradient') {
+      if (vals[0] === 'radial') {
+        decls.push(`background: radial-gradient(circle, ${vals.slice(1).join(', ')});`);
+      } else {
+        const hasAngle = vals[0] && /(deg|rad|turn)$/i.test(vals[0]);
+        const dir = hasAngle ? vals[0] : '180deg';
+        const stops = hasAngle ? vals.slice(1) : vals;
+        decls.push(`background: linear-gradient(${dir}, ${stops.join(', ')});`);
+      }
     } else {
       // Known Rook shorthand OR universal snake_case -> kebab-case CSS fallback
       const cssProp = PROP_MAP[p.name] || p.name.replace(/_/g, '-');

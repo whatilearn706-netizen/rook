@@ -64,6 +64,53 @@ export function emitAst(ast) {
   return emitInternal(ast, components, styles);
 }
 
+const SYSTEM_FONTS = new Set([
+  'system-ui', '-apple-system', 'sans-serif', 'serif', 'monospace',
+  'cursive', 'fantasy', 'georgia', 'arial', 'helvetica', 'times new roman',
+  'courier new', 'ui-monospace', 'ui-sans-serif', 'ui-serif', 'inherit',
+]);
+
+function collectGoogleFonts(ast, styles) {
+  const fonts = new Set();
+  const inspectProps = (props = []) => {
+    for (const p of props) {
+      if ((p.name === 'font' || p.name === 'heading_font') && p.args[0]?.kind === 'String') {
+        const primary = p.args[0].value.split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+        if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) fonts.add(primary);
+      }
+    }
+  };
+  const walk = (stmts = []) => {
+    for (const s of stmts) {
+      if (!s) continue;
+      if (s.props) inspectProps(s.props);
+      if (s.modifiers) for (const m of s.modifiers) inspectProps(m.props);
+      if (s.children) walk(s.children);
+      if (s.body) walk(s.body);
+      if (s.consequent) walk(s.consequent);
+      if (s.alternate) walk(s.alternate);
+    }
+  };
+  for (const s of Object.values(styles || {})) {
+    inspectProps(s.props);
+    if (s.modifiers) for (const m of s.modifiers) inspectProps(m.props);
+  }
+  walk(ast.body);
+  return Array.from(fonts);
+}
+
+function buildFontLinks(fonts) {
+  if (fonts.length === 0) return '';
+  const query = fonts
+    .map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@400;500;600;700;800;900`)
+    .join('&');
+  return [
+    '  <link rel="preconnect" href="https://fonts.googleapis.com">',
+    '  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+    `  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${query}&display=swap">`,
+  ].join('\n');
+}
+
 function emitInternal(ast, components, styles) {
   let title = 'Rook App';
   let idSeq = 0;
@@ -74,6 +121,7 @@ function emitInternal(ast, components, styles) {
   const jsEvents = [];
   const jsClassBindings = [];
   const scopeVals = new Map();
+  const fontLinks = buildFontLinks(collectGoogleFonts(ast, styles));
 
   // Emit declared `style` blocks as reusable `.rk-style-Name` classes.
   for (const [name, styleDef] of Object.entries(styles)) {
@@ -215,13 +263,13 @@ function emitInternal(ast, components, styles) {
         const tmplJs = templateToJs(node.text);
         const insideLocal = localEnv.size > 0 && node.text.parts.some((p) => p.kind === 'expr' && p.value.kind === 'Ident' && localEnv.has(p.value.name));
         if (insideLocal) {
-          innerContent = escapeHtml(String(initial));
+          innerContent = escapeText(String(initial));
         } else {
-          innerContent = `<span data-rk-b="${bindId}">${escapeHtml(String(initial))}</span>`;
+          innerContent = `<span data-rk-b="${bindId}">${escapeText(String(initial))}</span>`;
           jsBindings.push(`const _${bindId} = document.querySelector('[data-rk-b="${bindId}"]'); if (_${bindId}) _${bindId}.textContent = ${tmplJs};`);
         }
       } else {
-        innerContent = escapeHtml(node.text.value);
+        innerContent = escapeText(node.text.value);
       }
     }
 
@@ -250,9 +298,10 @@ function emitInternal(ast, components, styles) {
   jsLines.push(`__rkRender();`);
   const js = `${jsLines.join('\n')}\n`;
 
-  const html = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>\n  <link rel="stylesheet" href="./style.css">\n</head>\n<body>\n${bodyHtml}\n  <script src="./app.js"></script>\n</body>\n</html>\n`;
+  const fontHead = fontLinks ? `\n${fontLinks}` : '';
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}\n  <link rel="stylesheet" href="./style.css">\n</head>\n<body>\n${bodyHtml}\n  <script src="./app.js"></script>\n</body>\n</html>\n`;
 
-  const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
+  const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
 
   return { html, css, js, singleHtml };
 }
@@ -300,6 +349,10 @@ function exprToJs(expr) {
 
 function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function escapeText(s) {
+  return escapeHtml(s).replace(/\n/g, '<br>');
 }
 
 function escapeTpl(s) {
