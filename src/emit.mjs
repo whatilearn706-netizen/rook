@@ -1,0 +1,307 @@
+/**
+ * Rook Stage 4 — HTML / CSS / JS Emitter (`src/emit.mjs`)
+ * Compiles a checked Rook AST or project bundle into real browser code.
+ */
+import { BASE_CSS, emitRuleSet } from './css.mjs';
+
+const HTML_TAGS = {
+  page: { tag: 'main', cls: '' },
+  col: { tag: 'div', cls: 'rk-col' },
+  row: { tag: 'div', cls: 'rk-row' },
+  grid: { tag: 'div', cls: 'rk-grid' },
+  layer: { tag: 'div', cls: 'rk-layer' },
+  box: { tag: 'div', cls: '' },
+  section: { tag: 'section', cls: '' },
+  nav: { tag: 'nav', cls: '' },
+  footer: { tag: 'footer', cls: '' },
+  form: { tag: 'form', cls: '' },
+  divider: { tag: 'hr', cls: '', void: true },
+  spacer: { tag: 'div', cls: 'rk-spacer' },
+  heading: { tag: 'h1', cls: '' },
+  text: { tag: 'p', cls: '' },
+  span: { tag: 'span', cls: '' },
+  image: { tag: 'img', cls: '', void: true },
+  video: { tag: 'video', cls: '' },
+  button: { tag: 'button', cls: '', attrs: 'type="button"' },
+  link: { tag: 'a', cls: '' },
+  input: { tag: 'input', cls: '', void: true },
+  textarea: { tag: 'textarea', cls: '' },
+  draw: { tag: 'svg', cls: '' },
+  canvas: { tag: 'canvas', cls: '' },
+  path: { tag: 'path', cls: '', void: true },
+  circle: { tag: 'circle', cls: '', void: true },
+  rect: { tag: 'rect', cls: '', void: true },
+  line: { tag: 'line', cls: '', void: true },
+};
+
+const EVENT_DOM = {
+  on_click: 'click',
+  on_input: 'input',
+  on_submit: 'submit',
+  on_move: 'mousemove',
+  on_key: 'keydown',
+  on_change: 'change',
+  on_scroll: 'scroll',
+};
+
+/**
+ * Emit HTML, CSS, JS, and a self-contained single HTML file from a `loadProject()` bundle.
+ */
+export function emitProject(bundle) {
+  return emitInternal(bundle.ast, bundle.components || {}, bundle.styles || {});
+}
+
+/**
+ * Emit HTML, CSS, JS, and a self-contained single HTML file from a single `Program` AST.
+ */
+export function emitAst(ast) {
+  const components = {};
+  const styles = {};
+  for (const stmt of ast.body) {
+    if (stmt.kind === 'Component') components[stmt.name] = stmt;
+    if (stmt.kind === 'Style') styles[stmt.name] = stmt;
+  }
+  return emitInternal(ast, components, styles);
+}
+
+function emitInternal(ast, components, styles) {
+  let title = 'Rook App';
+  let idSeq = 0;
+  let bindSeq = 0;
+  const cssBuckets = { base: [], mobile: [], tablet: [] };
+  const jsDecls = [];
+  const jsBindings = [];
+  const jsEvents = [];
+  const jsClassBindings = [];
+  const scopeVals = new Map();
+
+  // Emit declared `style` blocks as reusable `.rk-style-Name` classes.
+  for (const [name, styleDef] of Object.entries(styles)) {
+    emitRuleSet(`.rk-style-${name}`, styleDef.props, styleDef.modifiers, cssBuckets);
+  }
+
+  const evalStatic = (expr, localEnv) => {
+    if (!expr) return undefined;
+    if (expr.kind === 'String' || expr.kind === 'Number' || expr.kind === 'Bool' || expr.kind === 'Null') return expr.value;
+    if (expr.kind === 'Unit' || expr.kind === 'Color') return expr.value;
+    if (expr.kind === 'Ident') {
+      if (localEnv.has(expr.name)) return localEnv.get(expr.name);
+      if (scopeVals.has(expr.name)) return scopeVals.get(expr.name);
+    }
+    if (expr.kind === 'List') return expr.items.map((i) => evalStatic(i, localEnv));
+    if (expr.kind === 'Object') {
+      const obj = {};
+      for (const e of expr.entries) obj[e.key] = evalStatic(e.value, localEnv);
+      return obj;
+    }
+    if (expr.kind === 'Member') {
+      const obj = evalStatic(expr.object, localEnv);
+      return obj && typeof obj === 'object' ? obj[expr.property] : undefined;
+    }
+    if (expr.kind === 'Template') {
+      return expr.parts.map((p) => (p.kind === 'text' ? p.value : evalStatic(p.value, localEnv) ?? '')).join('');
+    }
+    return undefined;
+  };
+
+  const renderStmts = (stmts, localEnv, indent = '  ') => {
+    const out = [];
+    for (const stmt of stmts) {
+      if (stmt.kind === 'Import' || stmt.kind === 'Style' || stmt.kind === 'Component') continue;
+      if (stmt.kind === 'State' || stmt.kind === 'Let') {
+        const val = evalStatic(stmt.init, localEnv);
+        if (val !== undefined) scopeVals.set(stmt.name, val);
+        const kw = stmt.kind === 'State' ? 'let' : 'const';
+        jsDecls.push(`${kw} ${stmt.name} = ${exprToJs(stmt.init)};`);
+        continue;
+      }
+      if (stmt.kind === 'Fn') {
+        const params = stmt.params.map((p) => p.name).join(', ');
+        const body = stmt.body.map((s) => stmtToJs(s)).join(' ');
+        jsDecls.push(`function ${stmt.name}(${params}) { ${body} }`);
+        continue;
+      }
+      if (stmt.kind === 'For') {
+        const list = evalStatic(stmt.iterable, localEnv);
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            const inner = new Map(localEnv);
+            inner.set(stmt.item, item);
+            out.push(renderStmts(stmt.body, inner, indent));
+          }
+        }
+        continue;
+      }
+      if (stmt.kind === 'If') {
+        const cond = evalStatic(stmt.test, localEnv);
+        const branch = cond === false ? stmt.alternate : stmt.consequent;
+        if (branch) out.push(renderStmts(branch, localEnv, indent));
+        continue;
+      }
+      if (stmt.kind === 'Node') {
+        out.push(renderNode(stmt, localEnv, indent));
+      }
+    }
+    return out.filter(Boolean).join('\n');
+  };
+
+  const renderNode = (node, localEnv, indent) => {
+    // Expand component call inline with parameter bindings.
+    if (node.isComponent && components[node.tag]) {
+      const comp = components[node.tag];
+      const inner = new Map(localEnv);
+      comp.params.forEach((p, idx) => {
+        const passed = node.args[idx] ?? p.defaultValue;
+        const val = evalStatic(passed, localEnv);
+        if (val !== undefined) inner.set(p.name, val);
+      });
+      return renderStmts(comp.body, inner, indent);
+    }
+
+    if (node.tag === 'page' && node.text?.kind === 'String') {
+      title = node.text.value;
+    }
+
+    const meta = HTML_TAGS[node.tag] || { tag: 'div', cls: '' };
+    const elId = `e${++idSeq}`;
+    const classes = [];
+    if (meta.cls) classes.push(meta.cls);
+    const attrs = meta.attrs ? [meta.attrs] : [];
+    let needsDataId = node.events.length > 0;
+
+    for (const p of node.props) {
+      if (p.name === 'use' && p.args[0]) {
+        const u = p.args[0];
+        if (u.kind === 'Ident') classes.push(`rk-style-${u.name}`);
+        else if (u.kind === 'Ternary' && u.consequent.kind === 'Ident' && u.alternate.kind === 'Ident') {
+          needsDataId = true;
+          const initial = evalStatic(u.test, localEnv) ? u.consequent.name : u.alternate.name;
+          classes.push(`rk-style-${initial}`);
+          jsClassBindings.push({ id: elId, test: exprToJs(u.test), a: `rk-style-${u.consequent.name}`, b: `rk-style-${u.alternate.name}` });
+        }
+      } else if (p.name === 'curtain') {
+        classes.push('rk-curtain');
+      } else if (['src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'id'].includes(p.name) && p.args[0]) {
+        const val = evalStatic(p.args[0], localEnv) ?? '';
+        attrs.push(`${p.name}="${escapeHtml(String(val))}"`);
+      }
+    }
+
+    const hasStyles = node.props.some((p) => !['use', 'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'curtain', 'id'].includes(p.name)) || node.modifiers.length > 0;
+    if (hasStyles) {
+      const cls = `rk-${elId}`;
+      classes.push(cls);
+      emitRuleSet(`.${cls}`, node.props, node.modifiers, cssBuckets);
+    }
+
+    if (classes.length > 0) attrs.unshift(`class="${classes.join(' ')}"`);
+    if (needsDataId) attrs.push(`data-rk="${elId}"`);
+
+    // Wire interactive events.
+    for (const ev of node.events) {
+      const domEv = EVENT_DOM[ev.name] || ev.name.replace(/^on_/, '');
+      const bodyJs = ev.body.map((s) => stmtToJs(s)).join(' ');
+      jsEvents.push(`document.querySelector('[data-rk="${elId}"]')?.addEventListener('${domEv}', (e) => { ${bodyJs} __rkRender(); });`);
+    }
+
+    const attrStr = attrs.length > 0 ? ` ${attrs.join(' ')}` : '';
+    if (meta.void) return `${indent}<${meta.tag}${attrStr}>`;
+
+    let innerContent = '';
+    if (node.tag !== 'page' && node.text) {
+      if (node.text.kind === 'Template') {
+        const bindId = `b${++bindSeq}`;
+        const initial = evalStatic(node.text, localEnv) ?? '';
+        const tmplJs = templateToJs(node.text);
+        const insideLocal = localEnv.size > 0 && node.text.parts.some((p) => p.kind === 'expr' && p.value.kind === 'Ident' && localEnv.has(p.value.name));
+        if (insideLocal) {
+          innerContent = escapeHtml(String(initial));
+        } else {
+          innerContent = `<span data-rk-b="${bindId}">${escapeHtml(String(initial))}</span>`;
+          jsBindings.push(`const _${bindId} = document.querySelector('[data-rk-b="${bindId}"]'); if (_${bindId}) _${bindId}.textContent = ${tmplJs};`);
+        }
+      } else {
+        innerContent = escapeHtml(node.text.value);
+      }
+    }
+
+    const childHtml = renderStmts(node.children, localEnv, `${indent}  `);
+    if (!childHtml) return `${indent}<${meta.tag}${attrStr}>${innerContent}</${meta.tag}>`;
+    return `${indent}<${meta.tag}${attrStr}>${innerContent}\n${childHtml}\n${indent}</${meta.tag}>`;
+  };
+
+  const bodyHtml = renderStmts(ast.body, new Map(), '  ');
+
+  const cssParts = [BASE_CSS.trim()];
+  if (cssBuckets.base.length > 0) cssParts.push(cssBuckets.base.join('\n'));
+  if (cssBuckets.tablet.length > 0) cssParts.push(`@media (max-width: 1024px) {\n  ${cssBuckets.tablet.join('\n  ')}\n}`);
+  if (cssBuckets.mobile.length > 0) cssParts.push(`@media (max-width: 768px) {\n  ${cssBuckets.mobile.join('\n  ')}\n}`);
+  const css = `${cssParts.join('\n\n')}\n`;
+
+  const classRenderLines = jsClassBindings.map(
+    (c) => `  { const el = document.querySelector('[data-rk="${c.id}"]'); if (el) { el.classList.toggle('${c.a}', !!(${c.test})); el.classList.toggle('${c.b}', !(${c.test})); } }`
+  );
+  const jsLines = [...jsDecls];
+  jsLines.push(`function __rkRender() {`);
+  for (const b of jsBindings) jsLines.push(`  ${b}`);
+  for (const c of classRenderLines) jsLines.push(c);
+  jsLines.push(`}`);
+  jsLines.push(...jsEvents);
+  jsLines.push(`__rkRender();`);
+  const js = `${jsLines.join('\n')}\n`;
+
+  const html = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>\n  <link rel="stylesheet" href="./style.css">\n</head>\n<body>\n${bodyHtml}\n  <script src="./app.js"></script>\n</body>\n</html>\n`;
+
+  const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
+
+  return { html, css, js, singleHtml };
+}
+
+function stmtToJs(stmt) {
+  if (!stmt) return '';
+  if (stmt.kind === 'ExprStmt') return `${exprToJs(stmt.expr)};`;
+  if (stmt.kind === 'State' || stmt.kind === 'Let') return `let ${stmt.name} = ${exprToJs(stmt.init)};`;
+  if (stmt.kind === 'Return') return stmt.value ? `return ${exprToJs(stmt.value)};` : 'return;';
+  if (stmt.kind === 'If') {
+    const alt = stmt.alternate ? ` else { ${stmt.alternate.map(stmtToJs).join(' ')} }` : '';
+    return `if (${exprToJs(stmt.test)}) { ${stmt.consequent.map(stmtToJs).join(' ')} }${alt}`;
+  }
+  return '';
+}
+
+function templateToJs(tmpl) {
+  const inner = tmpl.parts.map((p) => (p.kind === 'text' ? escapeTpl(p.value) : `\${${exprToJs(p.value)}}`)).join('');
+  return `\`${inner}\``;
+}
+
+function exprToJs(expr) {
+  if (!expr) return 'null';
+  switch (expr.kind) {
+    case 'String': return JSON.stringify(expr.value);
+    case 'Template': return templateToJs(expr);
+    case 'Number': return String(expr.value);
+    case 'Bool': return String(expr.value);
+    case 'Null': return 'null';
+    case 'Unit':
+    case 'Color': return JSON.stringify(expr.value);
+    case 'Ident': return expr.name;
+    case 'Unary': return `${expr.op}${exprToJs(expr.arg)}`;
+    case 'Binary': return `(${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)})`;
+    case 'Assign': return `${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)}`;
+    case 'Ternary': return `(${exprToJs(expr.test)} ? ${exprToJs(expr.consequent)} : ${exprToJs(expr.alternate)})`;
+    case 'Member': return `${exprToJs(expr.object)}.${expr.property}`;
+    case 'Index': return `${exprToJs(expr.object)}[${exprToJs(expr.index)}]`;
+    case 'Call': return `${exprToJs(expr.callee)}(${expr.args.map(exprToJs).join(', ')})`;
+    case 'List': return `[${expr.items.map(exprToJs).join(', ')}]`;
+    case 'Object': return `{ ${expr.entries.map((e) => `${JSON.stringify(e.key)}: ${exprToJs(e.value)}`).join(', ')} }`;
+    default: return 'null';
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function escapeTpl(s) {
+  return String(s).replace(/`/g, '\\`').replace(/\$/g, '\\$');
+}
