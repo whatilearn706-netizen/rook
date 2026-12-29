@@ -46,7 +46,7 @@ test('Stage 6: universal head and script escape doors emit cleanly with 0 warnin
 head '<meta name="description" content="Rook universal test">'
 page "Universal" {
   heading "Hello"
-  script "console.log('rook-ready')"
+  script "function hi() { const x = 1; console.log('rook-ready', x); } hi();"
 }
 `;
   const check = checkSource(src, 'universal.rk');
@@ -57,6 +57,6 @@ page "Universal" {
   assert.ok(out.html.includes('<meta name="description" content="Rook universal test">'));
   assert.ok(out.singleHtml.includes('<meta name="description" content="Rook universal test">'));
   assert.ok(!out.html.includes('<body>\n  <meta'));
-  assert.ok(out.js.includes("console.log('rook-ready')"));
-  assert.ok(out.singleHtml.includes("console.log('rook-ready')"));
+  assert.ok(out.js.includes('function hi() { const x = 1;'));
+  assert.ok(out.singleHtml.includes("console.log('rook-ready', x);"));
 });

@@ -217,9 +217,11 @@ function parseNode(ctx) {
   }
 
   // Optional immediate string content, e.g. `heading "Clicks: {count}"`
+  // Raw escape doors (`script`, `head`) keep `{...}` literal without Rook interpolation.
   if (ctx.peek().type === 'STRING' && ctx.peek().line === tagTok.line) {
     const strTok = ctx.next();
-    const parts = parseInterpolation(strTok.value, strTok.line, strTok.col, ctx.file);
+    const isRaw = node.tag === 'script' || node.tag === 'head';
+    const parts = isRaw ? null : parseInterpolation(strTok.value, strTok.line, strTok.col, ctx.file);
     node.text = parts
       ? { kind: 'Template', parts, raw: strTok.value, line: strTok.line, col: strTok.col }
       : { kind: 'String', value: strTok.value, line: strTok.line, col: strTok.col };
