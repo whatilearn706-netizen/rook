@@ -23,6 +23,18 @@ page "My Rook Site" bg(#09090b) color(#f5f5f7) {
 }
 `;
 
+const STARTER_AGENT_RULE = `# Rook (.rk) Project Rules
+
+This project uses **Rook (.rk)** — a low-token web language that compiles to HTML, CSS, and JS.
+
+1. Read \`SPEC.md\` once before editing.
+2. Build and edit UI **directly** in \`index.rk\` and \`sections/*.rk\` — never rewrite files into HTML/CSS/React.
+3. Put page sections in \`sections/<name>.rk\` and import them in \`index.rk\`.
+4. After edits, verify and compile with:
+   - \`npx rook check\`
+   - \`npx rook build\`
+`;
+
 const STARTER_HERO = `component Hero() {
   state count = 0
   col pad(64px 24px) gap(20) align(center) {
@@ -155,6 +167,8 @@ export async function runCli(argv = []) {
       writeIfMissing('index.rk', STARTER_INDEX);
       writeIfMissing('sections/hero.rk', STARTER_HERO);
       writeIfMissing('SPEC.md', fs.readFileSync(path.join(PKG_ROOT, 'SPEC.md'), 'utf8'));
+      writeIfMissing('AGENTS.md', STARTER_AGENT_RULE);
+      writeIfMissing('.cursorrules', STARTER_AGENT_RULE);
       console.log(`Rook project initialized in ${target}`);
       return 0;
     }

@@ -77,7 +77,7 @@ const PROP_MAP = {
 
 // HTML/behavioural props handled by the emitter instead of CSS.
 export const NON_CSS_PROPS = new Set([
-  'use', 'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name',
+  'use', 'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'bind',
   'curtain', 'track', 'smooth_scroll', 'shader_bg', 'trail',
   'spotlight', 'reveal', 'free_drag', 'pin', 'pin_p', 'id',
 ]);
@@ -90,6 +90,7 @@ main { min-height: 100vh; }
 .rk-grid { display: grid; }
 .rk-layer { position: relative; }
 .rk-spacer { flex: 1; }
+.rk-slot { display: contents; }
 .rk-curtain { clip-path: inset(0 0 0 0); animation: rk-curtain-in 0.8s cubic-bezier(.22,1,.36,1) both; }
 @keyframes rk-curtain-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 button { font: inherit; border: none; background: transparent; color: inherit; cursor: pointer; }

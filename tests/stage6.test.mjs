@@ -60,3 +60,46 @@ page "Universal" {
   assert.ok(out.js.includes('function hi() { const x = 1;'));
   assert.ok(out.singleHtml.includes("console.log('rook-ready', x);"));
 });
+
+test('Stage 6: reactive if/else, reactive for loops, and two-way input bind() emit cleanly', () => {
+  const src = `
+page "Interactive" {
+  state tab = "monthly"
+  state query = ""
+  state items = ["Alpha", "Beta"]
+
+  input bind(query) placeholder("Filter...")
+  button "Switch" on_click { tab = "yearly" }
+
+  if tab == "monthly" {
+    text "Monthly Plan"
+  } else {
+    text "Yearly Plan"
+  }
+
+  for item in items {
+    if query == "" || item.includes(query) {
+      box pad(8) {
+        text "{item}"
+        button "Pick" on_click { tab = item }
+      }
+    }
+  }
+}
+`;
+  const check = checkSource(src, 'interactive.rk');
+  assert.equal(check.ok, true);
+  assert.deepEqual(check.errors, []);
+  assert.deepEqual(check.warnings, []);
+
+  const out = emitAst(parseSource(src, 'interactive.rk'));
+  assert.ok(out.css.includes('.rk-slot { display: contents; }'));
+  assert.ok(out.html.includes('data-rk-t="if1"'));
+  assert.ok(out.html.includes('data-rk-f="if1"'));
+  assert.ok(out.html.includes('data-rk-for="f1"'));
+  assert.ok(out.js.includes("addEventListener('input'"));
+  assert.ok(out.js.includes('query = e.target.value;'));
+  assert.ok(out.js.includes('if (((query == "") || item.includes(query)))'));
+  assert.ok(out.js.includes('tab = item;'));
+  assert.doesNotThrow(() => new Function(out.js));
+});

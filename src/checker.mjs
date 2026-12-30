@@ -174,6 +174,8 @@ function runChecker(files, compMap, styleMap) {
       }
       if (p.name === 'use') {
         for (const a of p.args) checkUseExpr(a, file, scope);
+      } else if (p.name === 'bind' && p.args[0]) {
+        checkExpr(p.args[0], file, scope);
       }
       // Note: CSS keywords like pos(rel) or align(center) are bare idents by design,
       // so we don't flag them as undefined variables outside `use(...)`.

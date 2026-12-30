@@ -12,6 +12,8 @@ test('Stage 5: CLI init, check, build, and tokens work end-to-end', async () => 
     assert.ok(fs.existsSync(path.join(dir, 'index.rk')));
     assert.ok(fs.existsSync(path.join(dir, 'sections', 'hero.rk')));
     assert.ok(fs.existsSync(path.join(dir, 'SPEC.md')));
+    assert.ok(fs.existsSync(path.join(dir, 'AGENTS.md')));
+    assert.ok(fs.existsSync(path.join(dir, '.cursorrules')));
 
     assert.equal(await runCli(['check', path.join(dir, 'index.rk')]), 0);
 

@@ -2,7 +2,11 @@
  * Rook Stage 4 — HTML / CSS / JS Emitter (`src/emit.mjs`)
  * Compiles a checked Rook AST or project bundle into real browser code.
  */
-import { BASE_CSS, emitRuleSet } from './css.mjs';
+import { BASE_CSS, NON_CSS_PROPS, emitRuleSet } from './css.mjs';
+import {
+  escapeHtml, escapeText, exprToJs, stmtToJs, templateToJs,
+  exprUsesAny, compileDynamicFor,
+} from './runtime.mjs';
 
 const HTML_TAGS = {
   page: { tag: 'main', cls: '' },
@@ -115,14 +119,19 @@ function emitInternal(ast, components, styles) {
   let title = 'Rook App';
   let idSeq = 0;
   let bindSeq = 0;
+  let ifSeq = 0;
+  let forSeq = 0;
   const cssBuckets = { base: [], mobile: [], tablet: [] };
   const jsDecls = [];
   const jsBindings = [];
   const jsEvents = [];
   const jsClassBindings = [];
+  const jsIfs = [];
+  const jsFors = [];
   const jsExtras = [];
   const headExtras = [];
   const scopeVals = new Map();
+  const stateNames = new Set();
   const fontLinks = buildFontLinks(collectGoogleFonts(ast, styles));
 
   // Emit declared `style` blocks as reusable `.rk-style-Name` classes.
@@ -161,6 +170,7 @@ function emitInternal(ast, components, styles) {
       if (stmt.kind === 'State' || stmt.kind === 'Let') {
         const val = evalStatic(stmt.init, localEnv);
         if (val !== undefined) scopeVals.set(stmt.name, val);
+        if (stmt.kind === 'State') stateNames.add(stmt.name);
         const kw = stmt.kind === 'State' ? 'let' : 'const';
         jsDecls.push(`${kw} ${stmt.name} = ${exprToJs(stmt.init)};`);
         continue;
@@ -173,7 +183,20 @@ function emitInternal(ast, components, styles) {
       }
       if (stmt.kind === 'For') {
         const list = evalStatic(stmt.iterable, localEnv);
-        if (Array.isArray(list)) {
+        const localKeys = new Set(localEnv.keys());
+        const isReactive = !exprUsesAny(stmt.iterable, localKeys) && (exprUsesAny(stmt.iterable, stateNames) || !Array.isArray(list));
+        if (isReactive) {
+          const dyn = compileDynamicFor(stmt, {
+            HTML_TAGS,
+            EVENT_DOM,
+            NON_CSS_PROPS,
+            nextId: () => `e${++idSeq}`,
+            nextForId: () => `f${++forSeq}`,
+            cssBuckets,
+          });
+          jsFors.push(dyn.renderFnBody);
+          out.push(`${indent}<div class="rk-slot" data-rk-for="${dyn.fId}"></div>`);
+        } else if (Array.isArray(list)) {
           for (const item of list) {
             const inner = new Map(localEnv);
             inner.set(stmt.item, item);
@@ -184,8 +207,23 @@ function emitInternal(ast, components, styles) {
       }
       if (stmt.kind === 'If') {
         const cond = evalStatic(stmt.test, localEnv);
-        const branch = cond === false ? stmt.alternate : stmt.consequent;
-        if (branch) out.push(renderStmts(branch, localEnv, indent));
+        const localKeys = new Set(localEnv.keys());
+        const isReactive = !exprUsesAny(stmt.test, localKeys) && (exprUsesAny(stmt.test, stateNames) || cond === undefined);
+        if (isReactive) {
+          const ifId = `if${++ifSeq}`;
+          const thenHtml = renderStmts(stmt.consequent, localEnv, `${indent}  `);
+          const elseHtml = stmt.alternate ? renderStmts(stmt.alternate, localEnv, `${indent}  `) : '';
+          const showThen = cond !== false;
+          out.push(`${indent}<div class="rk-slot" style="display:${showThen ? 'contents' : 'none'}" data-rk-t="${ifId}">\n${thenHtml}\n${indent}</div>`);
+          if (stmt.alternate) {
+            out.push(`${indent}<div class="rk-slot" style="display:${showThen ? 'none' : 'contents'}" data-rk-f="${ifId}">\n${elseHtml}\n${indent}</div>`);
+          }
+          const testJs = exprToJs(stmt.test);
+          jsIfs.push(`  { const ok = !!(${testJs}); const t = document.querySelector('[data-rk-t="${ifId}"]'); if (t) t.style.display = ok ? 'contents' : 'none';${stmt.alternate ? ` const f = document.querySelector('[data-rk-f="${ifId}"]'); if (f) f.style.display = ok ? 'none' : 'contents';` : ''} }`);
+        } else {
+          const branch = cond === false ? stmt.alternate : stmt.consequent;
+          if (branch) out.push(renderStmts(branch, localEnv, indent));
+        }
         continue;
       }
       if (stmt.kind === 'Node') {
@@ -238,6 +276,11 @@ function emitInternal(ast, components, styles) {
           classes.push(`rk-style-${initial}`);
           jsClassBindings.push({ id: elId, test: exprToJs(u.test), a: `rk-style-${u.consequent.name}`, b: `rk-style-${u.alternate.name}` });
         }
+      } else if (p.name === 'bind' && p.args[0]?.kind === 'Ident') {
+        needsDataId = true;
+        const vName = p.args[0].name;
+        jsBindings.push(`const _bv_${elId} = document.querySelector('[data-rk="${elId}"]'); if (_bv_${elId} && document.activeElement !== _bv_${elId}) _bv_${elId}.value = ${vName} ?? '';`);
+        jsEvents.push(`document.querySelector('[data-rk="${elId}"]')?.addEventListener('input', (e) => { ${vName} = e.target.value; __rkRender(); });`);
       } else if (p.name === 'curtain') {
         classes.push('rk-curtain');
       } else if (['src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'id'].includes(p.name) && p.args[0]) {
@@ -246,7 +289,7 @@ function emitInternal(ast, components, styles) {
       }
     }
 
-    const hasStyles = node.props.some((p) => !['use', 'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'curtain', 'id'].includes(p.name)) || node.modifiers.length > 0;
+    const hasStyles = node.props.some((p) => !NON_CSS_PROPS.has(p.name)) || node.modifiers.length > 0;
     if (hasStyles) {
       const cls = `rk-${elId}`;
       classes.push(cls);
@@ -301,9 +344,15 @@ function emitInternal(ast, components, styles) {
     (c) => `  { const el = document.querySelector('[data-rk="${c.id}"]'); if (el) { el.classList.toggle('${c.a}', !!(${c.test})); el.classList.toggle('${c.b}', !(${c.test})); } }`
   );
   const jsLines = [...jsDecls];
+  if (jsFors.length > 0) {
+    jsLines.push(`const __rkEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');`);
+    jsLines.push(`const __rkEscText = (s) => __rkEsc(s).replace(/\\n/g, '<br>');`);
+  }
   jsLines.push(`function __rkRender() {`);
   for (const b of jsBindings) jsLines.push(`  ${b}`);
   for (const c of classRenderLines) jsLines.push(c);
+  for (const iLine of jsIfs) jsLines.push(iLine);
+  for (const fBody of jsFors) jsLines.push(fBody);
   jsLines.push(`}`);
   jsLines.push(...jsEvents);
   jsLines.push(`__rkRender();`);
@@ -317,57 +366,4 @@ function emitInternal(ast, components, styles) {
   const singleHtml = `<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width, initial-scale=1">\n  <title>${escapeHtml(title)}</title>${fontHead}${extraHead}\n  <style>\n${css}\n  </style>\n</head>\n<body>\n${bodyHtml}\n  <script>\n${js}\n  </script>\n</body>\n</html>\n`;
 
   return { html, css, js, singleHtml };
-}
-
-function stmtToJs(stmt) {
-  if (!stmt) return '';
-  if (stmt.kind === 'ExprStmt') return `${exprToJs(stmt.expr)};`;
-  if (stmt.kind === 'State' || stmt.kind === 'Let') return `let ${stmt.name} = ${exprToJs(stmt.init)};`;
-  if (stmt.kind === 'Return') return stmt.value ? `return ${exprToJs(stmt.value)};` : 'return;';
-  if (stmt.kind === 'If') {
-    const alt = stmt.alternate ? ` else { ${stmt.alternate.map(stmtToJs).join(' ')} }` : '';
-    return `if (${exprToJs(stmt.test)}) { ${stmt.consequent.map(stmtToJs).join(' ')} }${alt}`;
-  }
-  return '';
-}
-
-function templateToJs(tmpl) {
-  const inner = tmpl.parts.map((p) => (p.kind === 'text' ? escapeTpl(p.value) : `\${${exprToJs(p.value)}}`)).join('');
-  return `\`${inner}\``;
-}
-
-function exprToJs(expr) {
-  if (!expr) return 'null';
-  switch (expr.kind) {
-    case 'String': return JSON.stringify(expr.value);
-    case 'Template': return templateToJs(expr);
-    case 'Number': return String(expr.value);
-    case 'Bool': return String(expr.value);
-    case 'Null': return 'null';
-    case 'Unit':
-    case 'Color': return JSON.stringify(expr.value);
-    case 'Ident': return expr.name;
-    case 'Unary': return `${expr.op}${exprToJs(expr.arg)}`;
-    case 'Binary': return `(${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)})`;
-    case 'Assign': return `${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)}`;
-    case 'Ternary': return `(${exprToJs(expr.test)} ? ${exprToJs(expr.consequent)} : ${exprToJs(expr.alternate)})`;
-    case 'Member': return `${exprToJs(expr.object)}.${expr.property}`;
-    case 'Index': return `${exprToJs(expr.object)}[${exprToJs(expr.index)}]`;
-    case 'Call': return `${exprToJs(expr.callee)}(${expr.args.map(exprToJs).join(', ')})`;
-    case 'List': return `[${expr.items.map(exprToJs).join(', ')}]`;
-    case 'Object': return `{ ${expr.entries.map((e) => `${JSON.stringify(e.key)}: ${exprToJs(e.value)}`).join(', ')} }`;
-    default: return 'null';
-  }
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function escapeText(s) {
-  return escapeHtml(s).replace(/\n/g, '<br>');
-}
-
-function escapeTpl(s) {
-  return String(s).replace(/`/g, '\\`').replace(/\$/g, '\\$');
 }

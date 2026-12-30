@@ -25,5 +25,5 @@ Put sections in `sections/hero.rk` etc., import in `index.rk`: `import "./sectio
 ## Reuse, Logic & Motion
 - Reuse: `style Card { ... }` `use(Card)` `use(cond ? A : B)` `component Name(a) { ... }`
 - Logic: `state x = 0` `let y = ...` `fn f(a) { ... }` `if ... { ... }` `for x in list { ... }`
-- Events: `hover { ... } focus { ... } mobile { ... } tablet { ... } on_click on_input on_submit on_move on_key`
+- Events: `hover { ... } focus { ... } mobile { ... } tablet { ... } on_click on_input bind(var) on_submit on_move on_key`
 - Motion: `smooth(ms) curtain enter { ... } keyframes { ... } pin(h)+pin_p track smooth_scroll(true) shader_bg trail spotlight+reveal free_drag`
