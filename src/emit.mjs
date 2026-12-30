@@ -52,7 +52,7 @@ const EVENT_DOM = {
  * Emit HTML, CSS, JS, and a self-contained single HTML file from a `loadProject()` bundle.
  */
 export function emitProject(bundle) {
-  return emitInternal(bundle.ast, bundle.components || {}, bundle.styles || {});
+  return emitInternal(bundle.ast, bundle.components || {}, bundle.styles || {}, bundle.files || []);
 }
 
 /**
@@ -65,7 +65,7 @@ export function emitAst(ast) {
     if (stmt.kind === 'Component') components[stmt.name] = stmt;
     if (stmt.kind === 'Style') styles[stmt.name] = stmt;
   }
-  return emitInternal(ast, components, styles);
+  return emitInternal(ast, components, styles, []);
 }
 
 const SYSTEM_FONTS = new Set([
@@ -74,7 +74,7 @@ const SYSTEM_FONTS = new Set([
   'courier new', 'ui-monospace', 'ui-sans-serif', 'ui-serif', 'inherit',
 ]);
 
-function collectGoogleFonts(ast, styles) {
+function collectGoogleFonts(ast, components, styles, files) {
   const fonts = new Set();
   const inspectProps = (props = []) => {
     for (const p of props) {
@@ -99,6 +99,8 @@ function collectGoogleFonts(ast, styles) {
     inspectProps(s.props);
     if (s.modifiers) for (const m of s.modifiers) inspectProps(m.props);
   }
+  for (const c of Object.values(components || {})) walk(c.body);
+  for (const f of files || []) walk(f.ast?.body);
   walk(ast.body);
   return Array.from(fonts);
 }
@@ -115,7 +117,7 @@ function buildFontLinks(fonts) {
   ].join('\n');
 }
 
-function emitInternal(ast, components, styles) {
+function emitInternal(ast, components, styles, files = []) {
   let title = 'Rook App';
   let idSeq = 0;
   let bindSeq = 0;
@@ -132,7 +134,7 @@ function emitInternal(ast, components, styles) {
   const headExtras = [];
   const scopeVals = new Map();
   const stateNames = new Set();
-  const fontLinks = buildFontLinks(collectGoogleFonts(ast, styles));
+  const fontLinks = buildFontLinks(collectGoogleFonts(ast, components, styles, files));
 
   // Emit declared `style` blocks as reusable `.rk-style-Name` classes.
   for (const [name, styleDef] of Object.entries(styles)) {
@@ -331,6 +333,19 @@ function emitInternal(ast, components, styles) {
     if (!childHtml) return `${indent}<${meta.tag}${attrStr}>${innerContent}</${meta.tag}>`;
     return `${indent}<${meta.tag}${attrStr}>${innerContent}\n${childHtml}\n${indent}</${meta.tag}>`;
   };
+
+  // Emit module-level state/let/fn/head/script from imported `.rk` files first.
+  const emptyEnv = new Map();
+  for (const rec of files) {
+    if (rec.ast === ast) continue;
+    for (const stmt of rec.ast.body) {
+      if (stmt.kind === 'State' || stmt.kind === 'Let' || stmt.kind === 'Fn') {
+        renderStmts([stmt], emptyEnv, '  ');
+      } else if (stmt.kind === 'Node' && (stmt.tag === 'head' || stmt.tag === 'script')) {
+        renderNode(stmt, emptyEnv, '  ');
+      }
+    }
+  }
 
   const bodyHtml = renderStmts(ast.body, new Map(), '  ');
 

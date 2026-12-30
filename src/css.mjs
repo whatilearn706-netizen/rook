@@ -94,9 +94,15 @@ main { min-height: 100vh; }
 .rk-curtain { clip-path: inset(0 0 0 0); animation: rk-curtain-in 0.8s cubic-bezier(.22,1,.36,1) both; }
 @keyframes rk-curtain-in { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 button { font: inherit; border: none; background: transparent; color: inherit; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
 h1, h2, h3, p { margin: 0; }
 img, video { max-width: 100%; display: block; }
 `;
+
+const RAW_NUM_FNS = new Set([
+  'rgb', 'rgba', 'hsl', 'hsla', 'oklch', 'oklab', 'color-mix',
+  'scale', 'scalex', 'scaley', 'minmax', 'repeat', 'cubic-bezier', 'steps',
+]);
 
 /**
  * Format a single Rook AST value node into a CSS value string.
@@ -112,6 +118,15 @@ export function formatCssArg(arg, propName = '') {
     if (UNITLESS_PROPS.has(propName)) return String(arg.value);
     if (MS_PROPS.has(propName)) return `${arg.value}ms`;
     return arg.value === 0 ? '0' : `${arg.value}px`;
+  }
+  if (arg.kind === 'Binary') {
+    return `${formatCssArg(arg.left, propName)} ${arg.op} ${formatCssArg(arg.right, propName)}`;
+  }
+  if (arg.kind === 'Call' && arg.callee?.kind === 'Ident') {
+    const fn = arg.callee.name;
+    const rawNums = RAW_NUM_FNS.has(fn.toLowerCase());
+    const inner = arg.args.map((a) => formatCssArg(a, rawNums ? 'opacity' : propName)).join(', ');
+    return `${fn}(${inner})`;
   }
   return '';
 }
@@ -200,6 +215,13 @@ export function propsToDecls(props) {
         const stops = hasAngle ? vals.slice(1) : vals;
         decls.push(`background: linear-gradient(${dir}, ${stops.join(', ')});`);
       }
+    } else if ((p.name === 'font' || p.name === 'heading_font') && vals.length === 1 && !vals[0].includes(',')) {
+      const f = vals[0];
+      const hasGeneric = /^(system-ui|sans-serif|serif|monospace|cursive|fantasy|inherit)$/i.test(f);
+      decls.push(`font-family: ${hasGeneric ? f : `'${f}', system-ui, sans-serif`};`);
+    } else if ((p.name === 'border' || p.name.startsWith('border_')) && vals.length === 2 && !/solid|dashed|dotted|none/i.test(vals.join(' '))) {
+      const cssProp = PROP_MAP[p.name] || p.name.replace(/_/g, '-');
+      decls.push(`${cssProp}: ${vals[0]} solid ${vals[1]};`);
     } else {
       // Known Rook shorthand OR universal snake_case -> kebab-case CSS fallback
       const cssProp = PROP_MAP[p.name] || p.name.replace(/_/g, '-');

@@ -18,12 +18,12 @@ Put sections in `sections/hero.rk` etc., import in `index.rk`: `import "./sectio
 - Space: `pad pad_top pad_right pad_bottom pad_left margin margin_top margin_right margin_bottom margin_left gap`
 - Box: `w h min_w max_w min_h max_h aspect cols rows span align justify wrap grow shrink`
 - Pos: `pos(rel|abs|fixed|sticky) top right bottom left inset z overflow`
-- Look: `bg bg_image gradient glow glass color border border_top/right/bottom/left radius shadow opacity blur backdrop blend mask clip fit cursor`
+- Look: `bg bg_image gradient glow glass color border(1 #fff/14) radius shadow opacity blur backdrop blend mask fit cursor`
 - Type: `font heading_font size weight leading tracking align_text upper italic no_wrap` (Google Fonts auto-load)
 - Fallback: any CSS property works via `snake_case(val)` or `css("prop: val")`
 
 ## Reuse, Logic & Motion
-- Reuse: `style Card { ... }` `use(Card)` `use(cond ? A : B)` `component Name(a) { ... }`
+- Reuse: `style Card { ... }` `use(Card)` `use(cond ? A : B)` `component Name(a) { ... }` *(use `style` + `for` to save tokens!)*
 - Logic: `state x = 0` `let y = ...` `fn f(a) { ... }` `if ... { ... }` `for x in list { ... }`
 - Events: `hover { ... } focus { ... } mobile { ... } tablet { ... } on_click on_input bind(var) on_submit on_move on_key`
 - Motion: `smooth(ms) curtain enter { ... } keyframes { ... } pin(h)+pin_p track smooth_scroll(true) shader_bg trail spotlight+reveal free_drag`

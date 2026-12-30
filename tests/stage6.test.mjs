@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { tokenize, RookSyntaxError } from '../src/lexer.mjs';
 import { parseSource } from '../src/parser.mjs';
+import { loadProject } from '../src/loader.mjs';
 import { checkSource } from '../src/checker.mjs';
-import { emitAst } from '../src/emit.mjs';
+import { emitAst, emitProject } from '../src/emit.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 test('Stage 6: supports optional #hex/alpha shortcut while keeping full rgba()', () => {
   const toks = tokenize('box bg(#fff/10) color(#09090b/50) border("1px solid rgba(255,255,255,0.2)")', 'alpha.rk');
@@ -102,4 +106,35 @@ page "Interactive" {
   assert.ok(out.js.includes('if (((query == "") || item.includes(query)))'));
   assert.ok(out.js.includes('tab = item;'));
   assert.doesNotThrow(() => new Function(out.js));
+});
+
+test('Stage 6: imported files emit top-level state/fn + component Google Fonts + unquoted rgba()/border() CSS', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rook-mod-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'sections'));
+    fs.writeFileSync(path.join(dir, 'index.rk'), 'import "./sections/card.rk"\npage "App" {\n  Card()\n}\n');
+    fs.writeFileSync(
+      path.join(dir, 'sections', 'card.rk'),
+      `state n = 2
+fn dbl(v) { return v * 2 }
+component Card() {
+  box border(1 #fff/14) shadow(0 20px 60px rgba(99, 102, 241, 0.25)) transform(translateX(-50%)) {
+    heading "Val: {dbl(n)}" heading_font("Plus Jakarta Sans")
+  }
+}
+`
+    );
+
+    const out = emitProject(loadProject(path.join(dir, 'index.rk')));
+    assert.ok(out.js.includes('let n = 2;'));
+    assert.ok(out.js.includes('function dbl(v)'));
+    assert.doesNotThrow(() => new Function(out.js));
+    assert.ok(out.html.includes('family=Plus+Jakarta+Sans'));
+    assert.ok(out.css.includes("'Plus Jakarta Sans', system-ui, sans-serif;"));
+    assert.ok(out.css.includes('border: 1px solid rgba(255, 255, 255, 0.14);'));
+    assert.ok(out.css.includes('box-shadow: 0 20px 60px rgba(99, 102, 241, 0.25);'));
+    assert.ok(out.css.includes('transform: translateX(-50%);'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
