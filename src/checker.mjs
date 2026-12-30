@@ -7,8 +7,9 @@ import { parseSource } from './parser.mjs';
 export const KNOWN_TAGS = new Set([
   'page', 'col', 'row', 'grid', 'layer', 'box', 'section', 'nav', 'footer',
   'form', 'divider', 'spacer', 'heading', 'text', 'span', 'image', 'video',
-  'button', 'link', 'input', 'textarea', 'draw', 'canvas',
-  'path', 'circle', 'rect', 'line', 'head', 'script',
+  'button', 'link', 'input', 'textarea', 'select', 'option', 'label',
+  'draw', 'svg', 'canvas', 'g', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse',
+  'head', 'script',
 ]);
 
 const BUILTIN_GLOBALS = new Set([
@@ -162,6 +163,12 @@ function runChecker(files, compMap, styleMap) {
       case 'Object':
         for (const entry of expr.entries) checkExpr(entry.value, file, scope);
         break;
+      case 'Arrow': {
+        const inner = new Set(scope);
+        for (const p of expr.params) inner.add(p);
+        checkExpr(expr.body, file, inner);
+        break;
+      }
       default:
         break;
     }

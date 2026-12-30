@@ -2,10 +2,10 @@
  * Rook Stage 4 — HTML / CSS / JS Emitter (`src/emit.mjs`)
  * Compiles a checked Rook AST or project bundle into real browser code.
  */
-import { BASE_CSS, NON_CSS_PROPS, emitRuleSet } from './css.mjs';
+import { BASE_CSS, HTML_ATTRS, SVG_ATTRS, SVG_TAGS, isCssProp, emitRuleSet } from './css.mjs';
 import {
   escapeHtml, escapeText, exprToJs, stmtToJs, templateToJs,
-  exprUsesAny, compileDynamicFor,
+  exprUsesAny, compileDynamicFor, remapStmt,
 } from './runtime.mjs';
 
 const HTML_TAGS = {
@@ -30,12 +30,20 @@ const HTML_TAGS = {
   link: { tag: 'a', cls: '' },
   input: { tag: 'input', cls: '', void: true },
   textarea: { tag: 'textarea', cls: '' },
+  select: { tag: 'select', cls: '' },
+  option: { tag: 'option', cls: '' },
+  label: { tag: 'label', cls: '' },
   draw: { tag: 'svg', cls: '' },
+  svg: { tag: 'svg', cls: '' },
+  g: { tag: 'g', cls: '' },
   canvas: { tag: 'canvas', cls: '' },
   path: { tag: 'path', cls: '', void: true },
   circle: { tag: 'circle', cls: '', void: true },
   rect: { tag: 'rect', cls: '', void: true },
   line: { tag: 'line', cls: '', void: true },
+  polygon: { tag: 'polygon', cls: '', void: true },
+  polyline: { tag: 'polyline', cls: '', void: true },
+  ellipse: { tag: 'ellipse', cls: '', void: true },
 };
 
 const EVENT_DOM = {
@@ -123,6 +131,7 @@ function emitInternal(ast, components, styles, files = []) {
   let bindSeq = 0;
   let ifSeq = 0;
   let forSeq = 0;
+  let scopeSeq = 0;
   const cssBuckets = { base: [], mobile: [], tablet: [] };
   const jsDecls = [];
   const jsBindings = [];
@@ -134,6 +143,14 @@ function emitInternal(ast, components, styles, files = []) {
   const headExtras = [];
   const scopeVals = new Map();
   const stateNames = new Set();
+  const usedJsNames = new Set();
+  const compModuleAliases = new Map();
+  const allocName = (raw) => {
+    if (!usedJsNames.has(raw)) { usedJsNames.add(raw); return raw; }
+    const uniq = `_${++scopeSeq}_${raw}`;
+    usedJsNames.add(uniq);
+    return uniq;
+  };
   const fontLinks = buildFontLinks(collectGoogleFonts(ast, components, styles, files));
 
   // Emit declared `style` blocks as reusable `.rk-style-Name` classes.
@@ -191,7 +208,6 @@ function emitInternal(ast, components, styles, files = []) {
           const dyn = compileDynamicFor(stmt, {
             HTML_TAGS,
             EVENT_DOM,
-            NON_CSS_PROPS,
             nextId: () => `e${++idSeq}`,
             nextForId: () => `f${++forSeq}`,
             cssBuckets,
@@ -236,7 +252,7 @@ function emitInternal(ast, components, styles, files = []) {
   };
 
   const renderNode = (node, localEnv, indent) => {
-    // Expand component call inline with parameter bindings.
+    // Expand component call inline with parameter bindings + isolated instance scope.
     if (node.isComponent && components[node.tag]) {
       const comp = components[node.tag];
       const inner = new Map(localEnv);
@@ -245,16 +261,36 @@ function emitInternal(ast, components, styles, files = []) {
         const val = evalStatic(passed, localEnv);
         if (val !== undefined) inner.set(p.name, val);
       });
-      return renderStmts(comp.body, inner, indent);
+      const instAliases = new Map(compModuleAliases.get(node.tag) || []);
+      for (const st of comp.body) {
+        if (st.kind === 'State' || st.kind === 'Let' || st.kind === 'Fn') {
+          instAliases.set(st.name, allocName(st.name));
+        }
+      }
+      const scopedBody = comp.body.map((st) => {
+        const renamed = (st.kind === 'State' || st.kind === 'Let' || st.kind === 'Fn')
+          ? { ...st, name: instAliases.get(st.name) }
+          : st;
+        return remapStmt(renamed, instAliases);
+      });
+      return renderStmts(scopedBody, inner, indent);
     }
 
     if (node.tag === 'head' && node.text?.value) {
       headExtras.push(node.text.value);
       return '';
     }
-    if (node.tag === 'script' && node.text?.value) {
-      jsExtras.push(node.text.value);
-      return '';
+    if (node.tag === 'script') {
+      const srcProp = node.props.find((p) => p.name === 'src' && p.args[0]);
+      if (srcProp) {
+        const s = evalStatic(srcProp.args[0], localEnv) || '';
+        if (s) headExtras.push(`<script src="${escapeHtml(String(s))}" defer></script>`);
+        return '';
+      }
+      if (node.text?.value) {
+        jsExtras.push(node.text.value);
+        return '';
+      }
     }
 
     if (node.tag === 'page' && node.text?.kind === 'String') {
@@ -268,6 +304,7 @@ function emitInternal(ast, components, styles, files = []) {
     const attrs = meta.attrs ? [meta.attrs] : [];
     let needsDataId = node.events.length > 0;
 
+    const isSvg = SVG_TAGS.has(node.tag);
     for (const p of node.props) {
       if (p.name === 'use' && p.args[0]) {
         const u = p.args[0];
@@ -285,13 +322,17 @@ function emitInternal(ast, components, styles, files = []) {
         jsEvents.push(`document.querySelector('[data-rk="${elId}"]')?.addEventListener('input', (e) => { ${vName} = e.target.value; __rkRender(); });`);
       } else if (p.name === 'curtain') {
         classes.push('rk-curtain');
-      } else if (['src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'id'].includes(p.name) && p.args[0]) {
-        const val = evalStatic(p.args[0], localEnv) ?? '';
-        attrs.push(`${p.name}="${escapeHtml(String(val))}"`);
+      } else if (HTML_ATTRS.has(p.name) || (isSvg && SVG_ATTRS.has(p.name))) {
+        const attrName = p.name.replace(/_/g, '-');
+        if (!p.args[0]) attrs.push(attrName);
+        else {
+          const val = evalStatic(p.args[0], localEnv) ?? '';
+          attrs.push(`${attrName}="${escapeHtml(String(val))}"`);
+        }
       }
     }
 
-    const hasStyles = node.props.some((p) => !NON_CSS_PROPS.has(p.name)) || node.modifiers.length > 0;
+    const hasStyles = node.props.some((p) => isCssProp(p.name, node.tag)) || node.modifiers.length > 0;
     if (hasStyles) {
       const cls = `rk-${elId}`;
       classes.push(cls);
@@ -334,15 +375,24 @@ function emitInternal(ast, components, styles, files = []) {
     return `${indent}<${meta.tag}${attrStr}>${innerContent}\n${childHtml}\n${indent}</${meta.tag}>`;
   };
 
-  // Emit module-level state/let/fn/head/script from imported `.rk` files first.
+  // Emit module-level state/let/fn/head/script from imported `.rk` files with isolated scopes.
   const emptyEnv = new Map();
   for (const rec of files) {
     if (rec.ast === ast) continue;
+    const modAliases = new Map();
+    for (const s of rec.ast.body) {
+      if (s.kind === 'State' || s.kind === 'Let' || s.kind === 'Fn') {
+        modAliases.set(s.name, allocName(s.name));
+      } else if (s.kind === 'Component') {
+        compModuleAliases.set(s.name, modAliases);
+      }
+    }
     for (const stmt of rec.ast.body) {
       if (stmt.kind === 'State' || stmt.kind === 'Let' || stmt.kind === 'Fn') {
-        renderStmts([stmt], emptyEnv, '  ');
+        const remapped = remapStmt({ ...stmt, name: modAliases.get(stmt.name) || stmt.name }, modAliases);
+        renderStmts([remapped], emptyEnv, '  ');
       } else if (stmt.kind === 'Node' && (stmt.tag === 'head' || stmt.tag === 'script')) {
-        renderNode(stmt, emptyEnv, '  ');
+        renderNode(remapStmt(stmt, modAliases), emptyEnv, '  ');
       }
     }
   }

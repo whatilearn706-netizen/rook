@@ -129,6 +129,74 @@ export function startPlaygroundServer(port = 4173) {
   });
 }
 
+/**
+ * Start a live auto-reloading local dev server (`rook dev`) for any `.rk` project.
+ */
+export function startDevServer(entryFile = 'index.rk', port = 4173) {
+  const absEntry = path.resolve(entryFile);
+  const rootDir = path.dirname(absEntry);
+  const clients = new Set();
+  const RELOAD_TAG = `<script>new EventSource('/__rook_reload').onmessage=()=>location.reload();</script>`;
+
+  const compileProjectHtml = () => {
+    try {
+      const bundle = loadProject(absEntry);
+      const chk = checkProject(bundle);
+      if (!chk.ok) {
+        const errs = chk.errors.map((e) => `${path.basename(e.file)}:${e.line}:${e.col} — ${e.message}`).join('\n');
+        return { ok: false, html: `<pre style="padding:24px;font:14px monospace;background:#111;color:#f87171">${errs}</pre>${RELOAD_TAG}` };
+      }
+      const out = emitProject(bundle);
+      return { ok: true, html: out.singleHtml.replace('</body>', `${RELOAD_TAG}\n</body>`) };
+    } catch (err) {
+      return { ok: false, html: `<pre style="padding:24px;font:14px monospace;background:#111;color:#f87171">${err.message}</pre>${RELOAD_TAG}` };
+    }
+  };
+
+  let timer = null;
+  const watchers = [rootDir, path.join(rootDir, 'sections')]
+    .filter((d) => fs.existsSync(d))
+    .map((dir) => fs.watch(dir, (_, name) => {
+      if (!name || !name.endsWith('.rk')) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        for (const c of clients) c.write('data: reload\n\n');
+      }, 80);
+    }));
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    if (url.pathname === '/__rook_reload') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+      res.write(':\n\n');
+      clients.add(res);
+      req.on('close', () => clients.delete(res));
+      return;
+    }
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const { ok, html } = compileProjectHtml();
+      res.writeHead(ok ? 200 : 500, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(html);
+      return;
+    }
+    res.writeHead(404);
+    res.end('Not found');
+  });
+
+  const closeAll = () => new Promise((resolve) => {
+    for (const w of watchers) w.close();
+    for (const c of clients) c.end();
+    server.close(resolve);
+  });
+
+  return new Promise((resolve) => {
+    server.listen(port, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, close: closeAll, port: addr.port, url: `http://127.0.0.1:${addr.port}` });
+    });
+  });
+}
+
 function getFlag(args, name, fallback) {
   const idx = args.indexOf(name);
   if (idx !== -1 && args[idx + 1]) return args[idx + 1];
@@ -227,16 +295,25 @@ export async function runCli(argv = []) {
       return 0;
     }
 
-    if (cmd === 'playground' || cmd === 'dev') {
+    if (cmd === 'playground') {
       const port = Number(getFlag(rest, '--port', '4173'));
       const { url } = await startPlaygroundServer(port);
       console.log(`Rook Live Playground running at ${url}`);
       return 0;
     }
 
+    if (cmd === 'dev') {
+      const entry = firstPositional(rest) || 'index.rk';
+      const port = Number(getFlag(rest, '--port', '4173'));
+      const { url } = await startDevServer(entry, port);
+      console.log(`Rook Dev Server watching ${path.dirname(path.resolve(entry))} -> ${url}`);
+      return 0;
+    }
+
     console.log(`Rook (.rk) — Low-Token Web Language CLI
 Commands:
-  rook init [dir]                  Create starter project (index.rk + sections/hero.rk + SPEC.md)
+  rook init [dir]                  Create starter project (index.rk + sections/*.rk + SPEC/AGENTS)
+  rook dev [entry.rk] [--port]     Watch .rk files with instant browser auto-reload
   rook check [entry.rk]            Validate syntax, tags, components, styles, and scopes
   rook build [entry.rk] [--out d]  Compile to HTML, CSS, and JS
   rook tokens [entry.rk]           Compare .rk tokens vs generated HTML+CSS+JS

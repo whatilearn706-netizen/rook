@@ -75,12 +75,31 @@ const PROP_MAP = {
   shrink: 'flex-shrink',
 };
 
+// Shared HTML/SVG attribute names so CSS generator & HTML emitter agree cleanly.
+export const HTML_ATTRS = new Set([
+  'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'id',
+  'for', 'checked', 'disabled', 'selected', 'multiple', 'required', 'target', 'rel',
+  'action', 'method', 'min', 'max', 'step',
+]);
+
+export const SVG_ATTRS = new Set([
+  'viewBox', 'd', 'fill', 'stroke', 'stroke_width', 'stroke_linecap', 'stroke_linejoin',
+  'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'points', 'width', 'height',
+]);
+
+export const SVG_TAGS = new Set(['draw', 'svg', 'g', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse']);
+
 // HTML/behavioural props handled by the emitter instead of CSS.
 export const NON_CSS_PROPS = new Set([
-  'use', 'src', 'alt', 'href', 'type', 'placeholder', 'value', 'name', 'bind',
-  'curtain', 'track', 'smooth_scroll', 'shader_bg', 'trail',
-  'spotlight', 'reveal', 'free_drag', 'pin', 'pin_p', 'id',
+  'use', 'bind', 'curtain', 'track', 'smooth_scroll', 'shader_bg', 'trail',
+  'spotlight', 'reveal', 'free_drag', 'pin', 'pin_p',
+  ...HTML_ATTRS, ...SVG_ATTRS,
 ]);
+
+export function isCssProp(name, tag = '') {
+  if (SVG_ATTRS.has(name)) return !SVG_TAGS.has(tag) && (name === 'width' || name === 'height');
+  return !NON_CSS_PROPS.has(name);
+}
 
 export const BASE_CSS = `*, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }

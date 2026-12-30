@@ -91,7 +91,37 @@ export function parseExpression(ctx) {
   return parseAssign(ctx);
 }
 
+function parseArrowParams(ctx) {
+  if (!ctx.isOp('(')) return null;
+  let off = 1;
+  const params = [];
+  while (true) {
+    const t = ctx.peek(off);
+    if (t.type === 'OP' && t.value === ')') {
+      const nextTok = ctx.peek(off + 1);
+      if (nextTok.type !== 'OP' || nextTok.value !== '=>') return null;
+      for (let k = 0; k <= off + 1; k++) ctx.next();
+      return params;
+    }
+    if (t.type !== 'IDENT') return null;
+    params.push(t.value);
+    off++;
+    const sep = ctx.peek(off);
+    if (sep.type === 'OP' && sep.value === ',') off++;
+    else if (!(sep.type === 'OP' && sep.value === ')')) return null;
+  }
+}
+
 function parseAssign(ctx) {
+  if (ctx.peek().type === 'IDENT' && ctx.peek(1).type === 'OP' && ctx.peek(1).value === '=>') {
+    const param = ctx.next();
+    const arrow = ctx.next();
+    return { kind: 'Arrow', params: [param.value], body: parseAssign(ctx), line: arrow.line, col: arrow.col };
+  }
+  const multiParams = parseArrowParams(ctx);
+  if (multiParams) {
+    return { kind: 'Arrow', params: multiParams, body: parseAssign(ctx), line: ctx.peek().line, col: ctx.peek().col };
+  }
   const left = parseTernary(ctx);
   if (ctx.isOp('=') || ctx.isOp('+=') || ctx.isOp('-=')) {
     const op = ctx.next();

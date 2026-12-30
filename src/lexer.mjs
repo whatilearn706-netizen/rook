@@ -18,7 +18,7 @@ const CSS_UNITS = new Set([
   'vmin', 'vmax', 'ch', 'fr', 'ms', 's', 'deg', 'rad', 'turn',
   'cqw', 'cqh', 'cqmin', 'cqmax', 'ex', 'cap', 'pt', 'pc',
 ]);
-const TWO_CHAR_OPS = new Set(['+=', '-=', '==', '!=', '<=', '>=', '&&', '||']);
+const TWO_CHAR_OPS = new Set(['+=', '-=', '==', '!=', '<=', '>=', '&&', '||', '=>']);
 const SINGLE_OPS = new Set(['{', '}', '(', ')', '[', ']', ',', '.', ':', '?', '+', '-', '*', '/', '%', '=', '!', '<', '>']);
 
 function hexToRgba(hex, alphaPct) {
