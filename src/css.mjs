@@ -96,7 +96,25 @@ export const NON_CSS_PROPS = new Set([
   ...HTML_ATTRS, ...SVG_ATTRS,
 ]);
 
+export const BARE_FLAGS = {
+  col: ['display: flex;', 'flex-direction: column;'],
+  row: ['display: flex;', 'flex-direction: row;', 'align-items: center;'],
+  grid: ['display: grid;'],
+  flex: ['display: flex;'],
+  hidden: ['display: none;'],
+  block: ['display: block;'],
+  inline: ['display: inline;'],
+  upper: ['text-transform: uppercase;'],
+  italic: ['font-style: italic;'],
+  no_wrap: ['white-space: nowrap;'],
+  wrap: ['flex-wrap: wrap;'],
+  grow: ['flex-grow: 1;'],
+  shrink: ['flex-shrink: 1;'],
+  glass: ['background: rgba(255, 255, 255, 0.08);', 'backdrop-filter: blur(12px);', 'border: 1px solid rgba(255, 255, 255, 0.18);'],
+};
+
 export function isCssProp(name, tag = '') {
+  if (BARE_FLAGS[name]) return true;
   if (SVG_ATTRS.has(name)) return !SVG_TAGS.has(tag) && (name === 'width' || name === 'height');
   return !NON_CSS_PROPS.has(name);
 }
@@ -138,6 +156,9 @@ export function formatCssArg(arg, propName = '') {
     if (MS_PROPS.has(propName)) return `${arg.value}ms`;
     return arg.value === 0 ? '0' : `${arg.value}px`;
   }
+  if (arg.kind === 'Unary') {
+    return `${arg.op}${formatCssArg(arg.arg, propName)}`;
+  }
   if (arg.kind === 'Binary') {
     return `${formatCssArg(arg.left, propName)} ${arg.op} ${formatCssArg(arg.right, propName)}`;
   }
@@ -165,19 +186,9 @@ export function propsToDecls(props) {
       continue;
     }
 
-    // Bare flags
+    // Bare flags (col, row, grid, upper, wrap, grow, glass, etc.)
     if (p.args.length === 0) {
-      if (p.name === 'upper') decls.push('text-transform: uppercase;');
-      else if (p.name === 'italic') decls.push('font-style: italic;');
-      else if (p.name === 'no_wrap') decls.push('white-space: nowrap;');
-      else if (p.name === 'wrap') decls.push('flex-wrap: wrap;');
-      else if (p.name === 'grow') decls.push('flex-grow: 1;');
-      else if (p.name === 'shrink') decls.push('flex-shrink: 1;');
-      else if (p.name === 'glass') {
-        decls.push('background: rgba(255, 255, 255, 0.08);');
-        decls.push('backdrop-filter: blur(12px);');
-        decls.push('border: 1px solid rgba(255, 255, 255, 0.18);');
-      }
+      if (BARE_FLAGS[p.name]) decls.push(...BARE_FLAGS[p.name]);
       continue;
     }
 

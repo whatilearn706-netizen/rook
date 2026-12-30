@@ -27,14 +27,46 @@ export function parse(tokens, file = 'index.rk') {
   return { kind: 'Program', file, body };
 }
 
+const JS_ONLY_KEYWORDS = new Set(['const', 'var', 'try', 'throw', 'while', 'switch', 'do']);
+
+function captureRawJs(ctx) {
+  const first = ctx.peek();
+  let last = first;
+  let depth = 0;
+  const startLine = first.line;
+  while (!ctx.atEnd()) {
+    const cur = ctx.peek();
+    if (depth === 0 && cur.type === 'OP' && cur.value === '}') break;
+    // Stop simple single-line statements (const x = 1) when line changes at depth 0 unless continuing catch/finally/else.
+    if (depth === 0 && cur !== first && cur.line > last.line && !ctx.isIdent('catch') && !ctx.isIdent('finally') && !ctx.isIdent('else')) {
+      break;
+    }
+    if (cur.type === 'OP' && (cur.value === '{' || cur.value === '(' || cur.value === '[')) depth++;
+    else if (cur.type === 'OP' && (cur.value === '}' || cur.value === ')' || cur.value === ']')) depth = Math.max(0, depth - 1);
+    last = ctx.next();
+    if (depth === 0 && last.type === 'OP' && last.value === '}' && !ctx.isIdent('catch') && !ctx.isIdent('finally') && !ctx.isIdent('else')) {
+      break;
+    }
+  }
+  const raw = ctx.source ? ctx.source.slice(first.start, last.end) : '';
+  return { kind: 'RawJs', code: raw.trim(), line: startLine, col: first.col };
+}
+
 function parseStatement(ctx, mode = 'ui') {
   const t = ctx.peek();
 
   if (t.type === 'IDENT') {
     if (t.value === 'import') return parseImport(ctx);
+    if (t.value === 'async' && ctx.isIdent('fn', 1)) {
+      ctx.next();
+      return parseFn(ctx, true);
+    }
+    if (mode === 'code' && (JS_ONLY_KEYWORDS.has(t.value) || (t.value === 'for' && ctx.isOp('(', 1)) || (t.value === 'let' && (ctx.isOp('{', 1) || ctx.isOp('[', 1))))) {
+      return captureRawJs(ctx);
+    }
     if (t.value === 'state') return parseVarDecl(ctx, 'State');
     if (t.value === 'let') return parseVarDecl(ctx, 'Let');
-    if (t.value === 'fn') return parseFn(ctx);
+    if (t.value === 'fn') return parseFn(ctx, false);
     if (t.value === 'style') return parseStyle(ctx);
     if (t.value === 'component') return parseComponent(ctx);
     if (t.value === 'if') return parseIf(ctx, mode);
@@ -96,12 +128,12 @@ function parseParams(ctx) {
   return params;
 }
 
-function parseFn(ctx) {
+function parseFn(ctx, isAsync = false) {
   const kw = ctx.next();
   const nameTok = ctx.expectIdent('function name');
   const params = ctx.isOp('(') ? parseParams(ctx) : [];
   const body = parseBlock(ctx, 'code');
-  return { kind: 'Fn', name: nameTok.value, params, body, line: kw.line, col: kw.col };
+  return { kind: 'Fn', name: nameTok.value, async: isAsync, params, body, line: kw.line, col: kw.col };
 }
 
 function parseStyle(ctx) {

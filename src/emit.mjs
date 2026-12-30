@@ -17,15 +17,28 @@ const HTML_TAGS = {
   box: { tag: 'div', cls: '' },
   section: { tag: 'section', cls: '' },
   nav: { tag: 'nav', cls: '' },
+  header: { tag: 'header', cls: '' },
   footer: { tag: 'footer', cls: '' },
+  aside: { tag: 'aside', cls: '' },
+  article: { tag: 'article', cls: '' },
+  main: { tag: 'main', cls: '' },
   form: { tag: 'form', cls: '' },
   divider: { tag: 'hr', cls: '', void: true },
   spacer: { tag: 'div', cls: 'rk-spacer' },
+  br: { tag: 'br', cls: '', void: true },
   heading: { tag: 'h1', cls: '' },
   text: { tag: 'p', cls: '' },
   span: { tag: 'span', cls: '' },
+  strong: { tag: 'strong', cls: '' },
+  em: { tag: 'em', cls: '' },
+  code: { tag: 'code', cls: '' },
+  pre: { tag: 'pre', cls: '' },
+  ul: { tag: 'ul', cls: '' },
+  ol: { tag: 'ol', cls: '' },
+  li: { tag: 'li', cls: '' },
   image: { tag: 'img', cls: '', void: true },
   video: { tag: 'video', cls: '' },
+  audio: { tag: 'audio', cls: '' },
   button: { tag: 'button', cls: '', attrs: 'type="button"' },
   link: { tag: 'a', cls: '' },
   input: { tag: 'input', cls: '', void: true },
@@ -37,13 +50,13 @@ const HTML_TAGS = {
   svg: { tag: 'svg', cls: '' },
   g: { tag: 'g', cls: '' },
   canvas: { tag: 'canvas', cls: '' },
-  path: { tag: 'path', cls: '', void: true },
-  circle: { tag: 'circle', cls: '', void: true },
-  rect: { tag: 'rect', cls: '', void: true },
-  line: { tag: 'line', cls: '', void: true },
-  polygon: { tag: 'polygon', cls: '', void: true },
-  polyline: { tag: 'polyline', cls: '', void: true },
-  ellipse: { tag: 'ellipse', cls: '', void: true },
+  path: { tag: 'path', cls: '' },
+  circle: { tag: 'circle', cls: '' },
+  rect: { tag: 'rect', cls: '' },
+  line: { tag: 'line', cls: '' },
+  polygon: { tag: 'polygon', cls: '' },
+  polyline: { tag: 'polyline', cls: '' },
+  ellipse: { tag: 'ellipse', cls: '' },
 };
 
 const EVENT_DOM = {
@@ -197,7 +210,7 @@ function emitInternal(ast, components, styles, files = []) {
       if (stmt.kind === 'Fn') {
         const params = stmt.params.map((p) => p.name).join(', ');
         const body = stmt.body.map((s) => stmtToJs(s)).join(' ');
-        jsDecls.push(`function ${stmt.name}(${params}) { ${body} }`);
+        jsDecls.push(`${stmt.async ? 'async ' : ''}function ${stmt.name}(${params}) { ${body} }`);
         continue;
       }
       if (stmt.kind === 'For') {

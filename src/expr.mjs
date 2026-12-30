@@ -81,7 +81,7 @@ export function makeCursor(tokens, file = 'index.rk') {
     }
     return next();
   };
-  return { peek, atEnd, next, isOp, isIdent, expectOp, expectIdent, file };
+  return { peek, atEnd, next, isOp, isIdent, expectOp, expectIdent, file, source: tokens.source || '' };
 }
 
 /**
@@ -144,12 +144,14 @@ function parseTernary(ctx) {
 }
 
 const PRECEDENCE = [
+  ['??'],
   ['||'],
   ['&&'],
   ['==', '!='],
   ['<', '<=', '>', '>='],
   ['+', '-'],
   ['*', '/', '%'],
+  ['**'],
 ];
 
 function parseBinary(ctx, level) {
@@ -165,7 +167,7 @@ function parseBinary(ctx, level) {
 }
 
 function parseUnary(ctx) {
-  if (ctx.isOp('-') || ctx.isOp('!')) {
+  if (ctx.isOp('-') || ctx.isOp('!') || ctx.isOp('++') || ctx.isOp('--')) {
     const op = ctx.next();
     const arg = parseUnary(ctx);
     if (op.value === '-' && arg.kind === 'Number') {
@@ -177,16 +179,24 @@ function parseUnary(ctx) {
     }
     return { kind: 'Unary', op: op.value, arg, line: op.line, col: op.col };
   }
+  if (ctx.isIdent('await') || ctx.isIdent('typeof')) {
+    const kw = ctx.next();
+    return { kind: 'Unary', op: `${kw.value} `, arg: parseUnary(ctx), line: kw.line, col: kw.col };
+  }
+  if (ctx.isIdent('new')) {
+    const kw = ctx.next();
+    return { kind: 'New', target: parsePostfix(ctx), line: kw.line, col: kw.col };
+  }
   return parsePostfix(ctx);
 }
 
 function parsePostfix(ctx) {
   let expr = parsePrimary(ctx);
   while (true) {
-    if (ctx.isOp('.')) {
+    if (ctx.isOp('.') || ctx.isOp('?.')) {
       const dot = ctx.next();
       const prop = ctx.expectIdent('property name');
-      expr = { kind: 'Member', object: expr, property: prop.value, line: dot.line, col: dot.col };
+      expr = { kind: 'Member', object: expr, property: prop.value, optional: dot.value === '?.', line: dot.line, col: dot.col };
     } else if (ctx.isOp('[')) {
       const br = ctx.next();
       const index = parseExpression(ctx);
@@ -201,6 +211,9 @@ function parsePostfix(ctx) {
       }
       ctx.expectOp(')', 'Add closing `)`');
       expr = { kind: 'Call', callee: expr, args, line: open.line, col: open.col };
+    } else if (ctx.isOp('++') || ctx.isOp('--')) {
+      const op = ctx.next();
+      expr = { kind: 'Postfix', op: op.value, arg: expr, line: op.line, col: op.col };
     } else {
       break;
     }
@@ -240,7 +253,12 @@ function parsePrimary(ctx) {
     const open = ctx.next();
     const items = [];
     while (!ctx.isOp(']') && !ctx.atEnd()) {
-      items.push(parseExpression(ctx));
+      if (ctx.isOp('...')) {
+        const sp = ctx.next();
+        items.push({ kind: 'Spread', arg: parseExpression(ctx), line: sp.line, col: sp.col });
+      } else {
+        items.push(parseExpression(ctx));
+      }
       if (ctx.isOp(',')) ctx.next();
     }
     ctx.expectOp(']', 'Add closing `]`');
@@ -250,11 +268,22 @@ function parsePrimary(ctx) {
     const open = ctx.next();
     const entries = [];
     while (!ctx.isOp('}') && !ctx.atEnd()) {
+      if (ctx.isOp('...')) {
+        const sp = ctx.next();
+        entries.push({ spread: true, value: parseExpression(ctx), line: sp.line, col: sp.col });
+        if (ctx.isOp(',')) ctx.next();
+        continue;
+      }
       const kTok = ctx.peek();
       if (kTok.type !== 'IDENT' && kTok.type !== 'STRING') {
         throw new RookSyntaxError(`Expected object key in ${ctx.file}`, kTok.line, kTok.col);
       }
       ctx.next();
+      if (kTok.type === 'IDENT' && (ctx.isOp(',') || ctx.isOp('}'))) {
+        entries.push({ key: kTok.value, value: { kind: 'Ident', name: kTok.value, line: kTok.line, col: kTok.col } });
+        if (ctx.isOp(',')) ctx.next();
+        continue;
+      }
       ctx.expectOp(':', 'Object entries use `key: value`');
       const value = parseExpression(ctx);
       entries.push({ key: kTok.value, value });

@@ -3,10 +3,12 @@
  * Validates tags, components, styles, variables, and catches common AI slip-ups.
  */
 import { parseSource } from './parser.mjs';
+import { BARE_FLAGS, HTML_ATTRS, SVG_ATTRS, SVG_TAGS } from './css.mjs';
 
 export const KNOWN_TAGS = new Set([
-  'page', 'col', 'row', 'grid', 'layer', 'box', 'section', 'nav', 'footer',
-  'form', 'divider', 'spacer', 'heading', 'text', 'span', 'image', 'video',
+  'page', 'col', 'row', 'grid', 'layer', 'box', 'section', 'nav', 'header', 'footer',
+  'aside', 'article', 'main', 'form', 'divider', 'spacer', 'br', 'heading', 'text', 'span',
+  'strong', 'em', 'code', 'pre', 'ul', 'ol', 'li', 'image', 'video', 'audio',
   'button', 'link', 'input', 'textarea', 'select', 'option', 'label',
   'draw', 'svg', 'canvas', 'g', 'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse',
   'head', 'script',
@@ -139,7 +141,12 @@ function runChecker(files, compMap, styleMap) {
         checkExpr(expr.right, file, scope);
         break;
       case 'Unary':
+      case 'Postfix':
+      case 'Spread':
         checkExpr(expr.arg, file, scope);
+        break;
+      case 'New':
+        checkExpr(expr.target, file, scope);
         break;
       case 'Ternary':
         checkExpr(expr.test, file, scope);
@@ -174,21 +181,22 @@ function runChecker(files, compMap, styleMap) {
     }
   };
 
-  const checkProps = (props, modifiers, file, scope) => {
+  const checkProps = (props, modifiers, file, scope, tag = '') => {
     for (const p of props) {
       if (PROP_HINTS[p.name]) {
         addWarn(`Non-Rook prop '${p.name}'`, file, p.line, p.col, PROP_HINTS[p.name]);
+      }
+      if (p.args.length === 0 && !BARE_FLAGS[p.name] && !HTML_ATTRS.has(p.name) && p.name !== 'curtain' && !(SVG_TAGS.has(tag) && SVG_ATTRS.has(p.name))) {
+        addWarn(`Unknown bare flag '${p.name}'`, file, p.line, p.col, `Pass a value like ${p.name}(...) or use css("...")`);
       }
       if (p.name === 'use') {
         for (const a of p.args) checkUseExpr(a, file, scope);
       } else if (p.name === 'bind' && p.args[0]) {
         checkExpr(p.args[0], file, scope);
       }
-      // Note: CSS keywords like pos(rel) or align(center) are bare idents by design,
-      // so we don't flag them as undefined variables outside `use(...)`.
     }
     for (const m of modifiers) {
-      checkProps(m.props, m.modifiers, file, scope);
+      checkProps(m.props, m.modifiers, file, scope, tag);
     }
   };
 
@@ -253,6 +261,8 @@ function runChecker(files, compMap, styleMap) {
       case 'ExprStmt':
         checkExpr(stmt.expr, file, scope);
         break;
+      case 'RawJs':
+        break;
       case 'Node': {
         if (stmt.isComponent) {
           if (!compMap.has(stmt.tag)) {
@@ -264,7 +274,7 @@ function runChecker(files, compMap, styleMap) {
           addWarn(`Unknown element tag '${stmt.tag}'`, file, stmt.line, stmt.col, hint);
         }
         if (stmt.text && stmt.text.kind === 'Template') checkExpr(stmt.text, file, scope);
-        checkProps(stmt.props, stmt.modifiers, file, scope);
+        checkProps(stmt.props, stmt.modifiers, file, scope, stmt.tag);
         for (const ev of stmt.events) {
           if (PROP_HINTS[ev.name]) {
             addWarn(`Non-Rook event '${ev.name}'`, file, ev.line, ev.col, PROP_HINTS[ev.name]);

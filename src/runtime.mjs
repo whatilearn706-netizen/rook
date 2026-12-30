@@ -33,14 +33,17 @@ export function exprToJs(expr) {
     case 'Color': return JSON.stringify(expr.value);
     case 'Ident': return expr.name;
     case 'Unary': return `${expr.op}${exprToJs(expr.arg)}`;
+    case 'Postfix': return `${exprToJs(expr.arg)}${expr.op}`;
+    case 'Spread': return `...${exprToJs(expr.arg)}`;
+    case 'New': return `new ${exprToJs(expr.target)}`;
     case 'Binary': return `(${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)})`;
     case 'Assign': return `${exprToJs(expr.left)} ${expr.op} ${exprToJs(expr.right)}`;
     case 'Ternary': return `(${exprToJs(expr.test)} ? ${exprToJs(expr.consequent)} : ${exprToJs(expr.alternate)})`;
-    case 'Member': return `${exprToJs(expr.object)}.${expr.property}`;
+    case 'Member': return `${exprToJs(expr.object)}${expr.optional ? '?.' : '.'}${expr.property}`;
     case 'Index': return `${exprToJs(expr.object)}[${exprToJs(expr.index)}]`;
     case 'Call': return `${exprToJs(expr.callee)}(${expr.args.map(exprToJs).join(', ')})`;
     case 'List': return `[${expr.items.map(exprToJs).join(', ')}]`;
-    case 'Object': return `{ ${expr.entries.map((e) => `${JSON.stringify(e.key)}: ${exprToJs(e.value)}`).join(', ')} }`;
+    case 'Object': return `{ ${expr.entries.map((e) => (e.spread ? `...${exprToJs(e.value)}` : `${JSON.stringify(e.key)}: ${exprToJs(e.value)}`)).join(', ')} }`;
     case 'Arrow': {
       const body = Array.isArray(expr.body) ? `{ ${expr.body.map(stmtToJs).join(' ')} }` : exprToJs(expr.body);
       return `((${expr.params.join(', ')}) => ${body})`;
@@ -51,6 +54,7 @@ export function exprToJs(expr) {
 
 export function stmtToJs(stmt) {
   if (!stmt) return '';
+  if (stmt.kind === 'RawJs') return stmt.code;
   if (stmt.kind === 'ExprStmt') return `${exprToJs(stmt.expr)};`;
   if (stmt.kind === 'State' || stmt.kind === 'Let') return `let ${stmt.name} = ${exprToJs(stmt.init)};`;
   if (stmt.kind === 'Return') return stmt.value ? `return ${exprToJs(stmt.value)};` : 'return;';
@@ -67,6 +71,9 @@ export function exprUsesAny(expr, names) {
     case 'Ident': return names.has(expr.name);
     case 'Template': return expr.parts.some((p) => p.kind === 'expr' && exprUsesAny(p.value, names));
     case 'Unary': return exprUsesAny(expr.arg, names);
+    case 'Postfix': return exprUsesAny(expr.arg, names);
+    case 'Spread': return exprUsesAny(expr.arg, names);
+    case 'New': return exprUsesAny(expr.target, names);
     case 'Binary': return exprUsesAny(expr.left, names) || exprUsesAny(expr.right, names);
     case 'Assign': return exprUsesAny(expr.left, names) || exprUsesAny(expr.right, names);
     case 'Ternary': return exprUsesAny(expr.test, names) || exprUsesAny(expr.consequent, names) || exprUsesAny(expr.alternate, names);
@@ -89,6 +96,9 @@ export function remapExpr(expr, aliases) {
     case 'Ident': return aliases.has(expr.name) ? { ...expr, name: aliases.get(expr.name) } : expr;
     case 'Template': return { ...expr, parts: expr.parts.map((p) => (p.kind === 'expr' ? { ...p, value: remapExpr(p.value, aliases) } : p)) };
     case 'Unary': return { ...expr, arg: remapExpr(expr.arg, aliases) };
+    case 'Postfix': return { ...expr, arg: remapExpr(expr.arg, aliases) };
+    case 'Spread': return { ...expr, arg: remapExpr(expr.arg, aliases) };
+    case 'New': return { ...expr, target: remapExpr(expr.target, aliases) };
     case 'Binary': return { ...expr, left: remapExpr(expr.left, aliases), right: remapExpr(expr.right, aliases) };
     case 'Assign': return { ...expr, left: remapExpr(expr.left, aliases), right: remapExpr(expr.right, aliases) };
     case 'Ternary': return { ...expr, test: remapExpr(expr.test, aliases), consequent: remapExpr(expr.consequent, aliases), alternate: remapExpr(expr.alternate, aliases) };

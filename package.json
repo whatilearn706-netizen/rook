@@ -1,6 +1,6 @@
 {
   "name": "rook-lang",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tiny, zero-dependency, low-token universal language for websites & full-stack web apps.",
   "type": "module",
   "bin": {

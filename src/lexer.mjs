@@ -18,7 +18,7 @@ const CSS_UNITS = new Set([
   'vmin', 'vmax', 'ch', 'fr', 'ms', 's', 'deg', 'rad', 'turn',
   'cqw', 'cqh', 'cqmin', 'cqmax', 'ex', 'cap', 'pt', 'pc',
 ]);
-const TWO_CHAR_OPS = new Set(['+=', '-=', '==', '!=', '<=', '>=', '&&', '||', '=>']);
+const TWO_CHAR_OPS = new Set(['+=', '-=', '==', '!=', '<=', '>=', '&&', '||', '=>', '??', '?.', '++', '--', '**']);
 const SINGLE_OPS = new Set(['{', '}', '(', ')', '[', ']', ',', '.', ':', '?', '+', '-', '*', '/', '%', '=', '!', '<', '>']);
 
 function hexToRgba(hex, alphaPct) {
@@ -37,9 +37,16 @@ function hexToRgba(hex, alphaPct) {
 export function tokenize(source, file = 'index.rk') {
   const src = String(source || '');
   const tokens = [];
+  tokens.source = src;
   let i = 0;
   let line = 1;
   let col = 1;
+
+  const pushTok = (tok, startIdx) => {
+    tok.start = startIdx;
+    tok.end = i;
+    tokens.push(tok);
+  };
 
   const advance = (count = 1) => {
     for (let k = 0; k < count; k++) {
@@ -84,6 +91,7 @@ export function tokenize(source, file = 'index.rk') {
 
     const startLine = line;
     const startCol = col;
+    const startIdx = i;
 
     // 3. Double- or single-quoted string literals `"..."` / `'...'`
     if (ch === '"' || ch === "'") {
@@ -112,7 +120,7 @@ export function tokenize(source, file = 'index.rk') {
       if (!closed) {
         throw new RookSyntaxError(`Unclosed string in ${file}`, startLine, startCol, `Add closing ${quote}`);
       }
-      tokens.push({ type: 'STRING', value: val, line: startLine, col: startCol });
+      pushTok({ type: 'STRING', value: val, line: startLine, col: startCol }, startIdx);
       continue;
     }
 
@@ -135,9 +143,9 @@ export function tokenize(source, file = 'index.rk') {
         if (alphaPct > 100 || raw.length === 5 || raw.length === 9) {
           throw new RookSyntaxError(`Invalid color alpha '${raw}/${alphaStr}'`, startLine, startCol, 'Use #rgb/0..100 or #rrggbb/0..100');
         }
-        tokens.push({ type: 'COLOR', value: hexToRgba(raw, alphaPct), raw: `${raw}/${alphaStr}`, line: startLine, col: startCol });
+        pushTok({ type: 'COLOR', value: hexToRgba(raw, alphaPct), raw: `${raw}/${alphaStr}`, line: startLine, col: startCol }, startIdx);
       } else {
-        tokens.push({ type: 'COLOR', value: raw, line: startLine, col: startCol });
+        pushTok({ type: 'COLOR', value: raw, line: startLine, col: startCol }, startIdx);
       }
       continue;
     }
@@ -170,9 +178,9 @@ export function tokenize(source, file = 'index.rk') {
         }
       }
       if (unit) {
-        tokens.push({ type: 'UNIT', value: `${numStr}${unit}`, number: Number(numStr), unit, line: startLine, col: startCol });
+        pushTok({ type: 'UNIT', value: `${numStr}${unit}`, number: Number(numStr), unit, line: startLine, col: startCol }, startIdx);
       } else {
-        tokens.push({ type: 'NUMBER', value: Number(numStr), line: startLine, col: startCol });
+        pushTok({ type: 'NUMBER', value: Number(numStr), line: startLine, col: startCol }, startIdx);
       }
       continue;
     }
@@ -186,20 +194,25 @@ export function tokenize(source, file = 'index.rk') {
         name += src[i];
         advance();
       }
-      tokens.push({ type: 'IDENT', value: name, line: startLine, col: startCol });
+      pushTok({ type: 'IDENT', value: name, line: startLine, col: startCol }, startIdx);
       continue;
     }
 
-    // 7. Two-character & single-character operators/punctuation
+    // 7. Spread (`...`), two-char, and single-char operators/punctuation
+    if (src.slice(i, i + 3) === '...') {
+      advance(3);
+      pushTok({ type: 'OP', value: '...', line: startLine, col: startCol }, startIdx);
+      continue;
+    }
     const two = src.slice(i, i + 2);
     if (TWO_CHAR_OPS.has(two)) {
-      tokens.push({ type: 'OP', value: two, line: startLine, col: startCol });
       advance(2);
+      pushTok({ type: 'OP', value: two, line: startLine, col: startCol }, startIdx);
       continue;
     }
     if (SINGLE_OPS.has(ch)) {
-      tokens.push({ type: 'OP', value: ch, line: startLine, col: startCol });
       advance();
+      pushTok({ type: 'OP', value: ch, line: startLine, col: startCol }, startIdx);
       continue;
     }
 
@@ -210,6 +223,6 @@ export function tokenize(source, file = 'index.rk') {
     throw new RookSyntaxError(`Unexpected character '${ch}'`, startLine, startCol);
   }
 
-  tokens.push({ type: 'EOF', value: '', line, col });
+  pushTok({ type: 'EOF', value: '', line, col }, i);
   return tokens;
 }

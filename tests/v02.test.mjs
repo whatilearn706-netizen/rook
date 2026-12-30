@@ -92,3 +92,49 @@ test('v0.2: rook dev serves live auto-reloading project HTML', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('v0.3 universal: bare col/row flags, closed SVG tags, loud unknown-flag warn, and full JS syntax', () => {
+  const src = `
+page "UniversalV3" {
+  state items = [{ id: 1, title: "A", done: false }]
+  let y = new Date().getFullYear()
+  let extra = { tag: "v3" }
+
+  async fn syncAll(id) {
+    try {
+      const { tag } = extra
+      items = items.map(t => t.id == id ? { ...t, done: !t.done } : t)
+      let copy = [...items, { id, title: tag, done: true }]
+      return copy?.length ?? 0
+    } catch (err) {
+      return -1
+    }
+  }
+
+  section col gap(20) mobile { col align(stretch) } {
+    draw viewBox("0 0 24 24") w(16) h(16) {
+      circle cx(11) cy(11) r(7) stroke("currentColor") fill("none")
+      path d("M20 20l-3.5-3.5") stroke("currentColor") fill("none")
+    }
+  }
+}
+`;
+  const chk = checkSource(src, 'v3.rk');
+  assert.equal(chk.ok, true);
+  assert.deepEqual(chk.errors, []);
+  assert.deepEqual(chk.warnings, []);
+
+  const out = emitAst(parseSource(src, 'v3.rk'));
+  assert.ok(out.css.includes('display: flex; flex-direction: column; gap: 20px;'));
+  assert.ok(out.css.includes('@media (max-width: 768px)'));
+  assert.ok(out.html.includes('</circle>'));
+  assert.ok(out.html.includes('</path>'));
+  assert.ok(out.js.includes('async function syncAll(id)'));
+  assert.ok(out.js.includes('...t'));
+  assert.ok(out.js.includes('new Date()'));
+  assert.ok(out.js.includes('copy?.length ?? 0'));
+  assert.doesNotThrow(() => new Function(out.js));
+
+  const badBare = checkSource('page "Warn" { box mysteryFlag { text "hi" } }', 'warn.rk');
+  assert.ok(badBare.warnings.some((w) => w.message.includes("Unknown bare flag 'mysteryFlag'")));
+});
